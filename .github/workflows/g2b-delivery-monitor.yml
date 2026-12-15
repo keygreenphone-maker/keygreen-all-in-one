@@ -25,13 +25,34 @@ on:
         type: boolean
         default: false
 
+      test_discord:
+        description: "Discord만 점검 (합성 메시지 1건, 텔레그램/DB 실행 안 함)"
+        required: false
+        type: boolean
+        default: false
+
       preview:
         description: "최근 N건을 현재 알림 형식으로 다시 발송 (저장 안 함). 예: 3"
         required: false
         default: ""
 
 jobs:
+  discord-test:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_discord }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests
+      - name: Discord 합성 메시지 1건 발송
+        env:
+          DISCORD_DELIVERY_WEBHOOK_URL: ${{ secrets.DISCORD_DELIVERY_WEBHOOK_URL }}
+        run: python scripts/g2b_delivery_monitor.py --test-discord
+
   monitor:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.test_discord) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -107,6 +128,7 @@ jobs:
           TELEGRAM_TEST_CHAT_ID: ${{ secrets.TELEGRAM_TEST_CHAT_ID }}
 
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DISCORD_DELIVERY_WEBHOOK_URL: ${{ secrets.DISCORD_DELIVERY_WEBHOOK_URL }}
 
           PREVIEW_N: ${{ github.event.inputs.preview }}
 

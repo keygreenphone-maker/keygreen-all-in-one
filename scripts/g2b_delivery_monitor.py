@@ -20,6 +20,7 @@ import sys
 import json
 import argparse
 import datetime
+import re
 import urllib.parse
 import requests
 from requests.adapters import HTTPAdapter
@@ -70,6 +71,13 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 # --test-telegram 전용 수신처(운영자 1:1). 정상 알림(그룹방)과 절대 섞이면 안 되므로
 # 별도 변수로 두고, 비어 있어도 TELEGRAM_CHAT_ID로 조용히 대체하지 않는다.
 TELEGRAM_TEST_CHAT_ID = os.environ.get("TELEGRAM_TEST_CHAT_ID", "")
+
+# Discord는 지정 채널에만 보낸다. URL 쿼리/프래그먼트/별칭 호스트는 허용하지 않는다.
+DISCORD_DELIVERY_CHANNEL_ID = "1582318764941115443"
+_DISCORD_WEBHOOK_URL = re.compile(
+    r"https://discord\.com/api/(?:v[0-9]+/)?webhooks/[1-9][0-9]{16,19}/[A-Za-z0-9_-]+"
+)
+_DISCORD_MESSAGE_ID = re.compile(r"[1-9][0-9]{16,19}")
 
 # ── Firebase 설정 ──────────────────────────────────────────────────────
 FIREBASE_SERVICE_ACCOUNT_JSON = os.environ.get("FIREBASE_SERVICE_ACCOUNT", "")
@@ -327,6 +335,50 @@ def send_telegram(text: str, chat_id: str = None) -> bool:
     return False
 
 
+def send_discord_delivery(url: str, content: str) -> bool:
+    """채널 확인 후 한 번만 전송한다. 오류에 요청·응답 내용을 남기지 않는다."""
+    if not _DISCORD_WEBHOOK_URL.fullmatch(url):
+        print("[WARN] Discord 웹훅 설정이 없거나 형식이 올바르지 않습니다.")
+        return False
+
+    try:
+        # G2B의 재시도 세션과 분리한다. 새 Session의 기본 어댑터는 재시도하지 않는다.
+        with requests.Session() as session:
+            session.trust_env = False
+            options = {"timeout": (5, 10), "allow_redirects": False}
+            preflight = session.request("GET", url, **options)
+            webhook = preflight.json() if preflight.status_code == 200 else None
+            if not isinstance(webhook, dict) or webhook.get("channel_id") != DISCORD_DELIVERY_CHANNEL_ID:
+                print("[WARN] Discord 대상 채널을 확인하지 못해 발송하지 않았습니다.")
+                return False
+
+            result = session.request("POST", url, params={"wait": "true"}, json={
+                "content": content,
+                "allowed_mentions": {"parse": []},
+            }, **options)
+            message = result.json() if result.status_code == 200 else None
+            if isinstance(message, dict) and message.get("channel_id") == DISCORD_DELIVERY_CHANNEL_ID:
+                message_id = message.get("id")
+                if isinstance(message_id, str) and _DISCORD_MESSAGE_ID.fullmatch(message_id):
+                    return True
+    except (requests.RequestException, ValueError):
+        pass
+
+    print("[WARN] Discord 전송을 확인하지 못했습니다. 재시도하지 않습니다.")
+    return False
+
+
+def _discord_order_content(telegram_text: str) -> str:
+    header, _, body = telegram_text.partition("\n")
+    text = header.replace("<b>", "", 1).removesuffix("</b>") + "\n" + body
+    # 길이가 긴 발주도 마지막 줄의 납품요구번호를 남긴다.
+    if len(text) > 2000:
+        detail, _, order_no = text.rpartition("\n")
+        order_no = order_no[:250]
+        text = detail[:1998 - len(order_no)] + "…\n" + order_no
+    return text
+
+
 def _to_int(v):
     try:
         return int(float(v))
@@ -438,10 +490,21 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Firestore/텔레그램에 실제로 쓰지 않고 콘솔에만 출력")
     parser.add_argument("--test-telegram", action="store_true",
                         help="텔레그램 시크릿만 점검 (테스트 메시지 1건 발송 후 종료)")
+    parser.add_argument("--test-discord", action="store_true",
+                        help="Discord에 합성 메시지 1건만 발송 후 종료")
     parser.add_argument("--preview", type=int, metavar="N",
                         help="최근 N건을 텔레그램으로 미리보기 발송 "
                              "(Firestore 저장·중복이력 갱신 없음. 알림 형식 확인용)")
     args = parser.parse_args()
+
+    if args.test_discord:
+        if not send_discord_delivery(
+            os.environ.get("DISCORD_DELIVERY_WEBHOOK_URL", ""),
+            "[합성 테스트] 키그린 납품요구 Discord 연동 점검 (실제 발주 아님)",
+        ):
+            sys.exit(1)
+        print("[INFO] Discord 테스트 메시지 발송 확인")
+        return
 
     # --test-telegram은 운영자 1:1(TELEGRAM_TEST_CHAT_ID)로만 보내야 하므로 별도 검증한다.
     # TELEGRAM_CHAT_ID(그룹방)로 대체 발송하면 테스트 메시지가 그룹방에 새는 사고가 되므로
@@ -538,6 +601,8 @@ def main():
     print(f"[INFO] 신규건 {len(new_items)}건")
 
     failed = 0
+    discord_url = os.environ.get("DISCORD_DELIVERY_WEBHOOK_URL", "")
+    discord_messages = []
 
     for item in new_items:
         key = get_item_key(item)
@@ -586,8 +651,11 @@ def main():
             resp.raise_for_status()
 
         # 텔레그램 알림
-        if not send_telegram(format_telegram_message(item)):
+        message = format_telegram_message(item)
+        if not send_telegram(message):
             failed += 1
+        elif discord_url:
+            discord_messages.append(message)
 
     # 전송에 실패한 건이 있으면 seen_ids를 저장하지 않는다.
     # 저장해버리면 "이미 알림 보낸 건"으로 남아 다음 실행에서 영영 재시도되지 않는다.
@@ -597,6 +665,9 @@ def main():
 
     if new_items:
         save_seen_ids(db, seen_ids)
+        # 기존 중복방지 이력을 먼저 확정한다. Discord 장애로 TG를 재발송하지 않는다.
+        for message in discord_messages:
+            send_discord_delivery(discord_url, _discord_order_content(message))
     else:
         # 신규건이 없어도 실행은 됐다는 걸 알려준다. 하루 3번 도는데 계속
         # 조용하면 "확인했는데 없었다"인지 "실행이 아예 안 됐다"인지 구분이

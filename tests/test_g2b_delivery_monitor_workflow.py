@@ -68,5 +68,22 @@ class MonitorStepGuardTest(unittest.TestCase):
         )
 
 
+class DiscordWorkflowTest(unittest.TestCase):
+    def test_manual_discord_is_mutually_exclusive_and_has_no_tg_or_db_env(self):
+        workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+        trigger = workflow[True]["workflow_dispatch"]["inputs"]["test_discord"]
+        self.assertEqual(trigger["type"], "boolean")
+        self.assertIs(trigger["default"], False)
+        monitor = workflow["jobs"]["monitor"]
+        discord = workflow["jobs"]["discord-test"]
+        test_selected = "github.event_name == 'workflow_dispatch' && inputs.test_discord"
+        self.assertEqual(discord["if"], "${{ " + test_selected + " }}")
+        self.assertEqual(monitor["if"], "${{ !(" + test_selected + ") }}")
+        commands = [s for s in discord["steps"] if "run" in s]
+        self.assertEqual(commands[-1]["run"], "python scripts/g2b_delivery_monitor.py --test-discord")
+        self.assertEqual(set(commands[-1]["env"]), {"DISCORD_DELIVERY_WEBHOOK_URL"})
+        self.assertIn("DISCORD_DELIVERY_WEBHOOK_URL", _load_monitor_step()["env"])
+
+
 if __name__ == "__main__":
     unittest.main()

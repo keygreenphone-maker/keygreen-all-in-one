@@ -8,11 +8,13 @@ scripts/g2b_delivery_monitor.py 회귀/버그 테스트.
 실행: python -m unittest discover -s tests -v
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
@@ -366,6 +368,121 @@ class DedupAndFormattingRegressionTest(unittest.TestCase):
         }
         msg = monitor.format_telegram_message(item)
         self.assertIn("[경쟁사]", msg)
+
+
+class DiscordDeliveryTest(unittest.TestCase):
+    url = "https://discord.com/api/webhooks/123456789012345678/synthetic-token"
+    channel = "1582318764941115443"
+
+    def setUp(self):
+        env = patch.dict(os.environ, {"DISCORD_DELIVERY_WEBHOOK_URL": self.url}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        output = contextlib.redirect_stdout(io.StringIO())
+        self.output = output.__enter__()
+        self.addCleanup(output.__exit__, None, None, None)
+        transport = patch.object(monitor.requests.sessions.Session, "request")
+        self.request = transport.start()
+        self.addCleanup(transport.stop)
+
+    def responses(self, *post_responses):
+        self.request.side_effect = [FakeResponse(200, {"channel_id": self.channel}), *post_responses]
+
+    def run_main(self, *args):
+        with patch.object(sys, "argv", ["monitor", *args]):
+            monitor.main()
+
+    def test_manual_discord_takes_precedence_and_sends_one_synthetic_message(self):
+        self.responses(FakeResponse(200, {"id": "123456789012345679", "channel_id": self.channel}))
+        with patch.object(monitor, "send_telegram") as tg, \
+             patch.object(monitor, "fetch_delivery_requests") as fetch, \
+             patch.dict(sys.modules, {"firebase_admin": None}):
+            self.run_main("--test-discord", "--test-telegram", "--preview", "1")
+        tg.assert_not_called()
+        fetch.assert_not_called()
+        get, post = self.request.call_args_list
+        self.assertEqual((get.args[:2], post.args[:2]), (("GET", self.url), ("POST", self.url)))
+        self.assertFalse(get.kwargs["allow_redirects"])
+        self.assertFalse(post.kwargs["allow_redirects"])
+        self.assertEqual(post.kwargs["params"], {"wait": "true"})
+        self.assertEqual(post.kwargs["json"]["allowed_mentions"], {"parse": []})
+        self.assertIn("합성", post.kwargs["json"]["content"])
+
+    def test_invalid_webhook_never_uses_network(self):
+        for url in ("", self.url + "?thread_id=123", self.url + "#", self.url + "\n",
+                    self.url.replace("https:", "http:"), self.url.replace("discord.com", "discord.com.evil"),
+                    self.url.replace("discord.com", "someone@discord.com"),
+                    self.url.replace("discord.com", "discord.com:443"), self.url + "/messages"):
+            with self.subTest(url=url), patch.dict(os.environ, {"DISCORD_DELIVERY_WEBHOOK_URL": url}):
+                with self.assertRaises(SystemExit) as error:
+                    self.run_main("--test-discord")
+                self.assertEqual(error.exception.code, 1)
+        self.request.assert_not_called()
+
+    def test_preflight_mismatch_or_redirect_never_posts(self):
+        for response in (FakeResponse(200, {"channel_id": "111"}), FakeResponse(307), FakeResponse(200, [])):
+            self.request.reset_mock(side_effect=True)
+            self.request.return_value = response
+            with self.assertRaises(SystemExit):
+                self.run_main("--test-discord")
+            self.request.assert_called_once()
+            self.assertEqual(self.request.call_args.args[0], "GET")
+
+    def test_bad_confirmation_or_transport_failure_is_not_retried_or_logged(self):
+        for response in (FakeResponse(200, {"id": "not-an-id", "channel_id": self.channel}),
+                         FakeResponse(200, {"id": "123456789012345679", "channel_id": "111"}),
+                         FakeResponse(204), FakeResponse(307), FakeResponse(429, text="sensitive-body"),
+                         monitor.requests.Timeout(self.url + " sensitive-body")):
+            self.request.reset_mock(side_effect=True)
+            self.responses(response)
+            with self.assertRaises(SystemExit):
+                self.run_main("--test-discord")
+            self.assertEqual(self.request.call_count, 2)
+        self.assertNotIn(self.url, self.output.getvalue())
+        self.assertNotIn("sensitive-body", self.output.getvalue())
+
+    def test_new_item_only_and_discord_failure_does_not_repeat_telegram(self):
+        seen_item, new_item = [
+            MainTestTelegramPreviewCombinationTest._item(no, "20240101")
+            for no in ("SYNTHETIC-SEEN", "SYNTHETIC-NEW")
+        ]
+        seen = {monitor.get_item_key(seen_item)}
+        firebase = Mock()
+        db = firebase.firestore.client.return_value
+        self.responses(monitor.requests.Timeout("sensitive-body"))
+        with patch.dict(sys.modules, {"firebase_admin": firebase}), \
+             patch.multiple(monitor, G2B_SERVICE_KEY="fake", FIREBASE_SERVICE_ACCOUNT_JSON="{}",
+                            TELEGRAM_BOT_TOKEN="fake", TELEGRAM_CHAT_ID="fake"), \
+             patch.object(monitor, "fetch_delivery_requests", return_value=[seen_item, new_item]), \
+             patch.object(monitor, "load_seen_ids", side_effect=lambda db: seen.copy()), \
+             patch.object(monitor, "save_seen_ids", side_effect=lambda db, ids: seen.update(ids)) as save, \
+             patch.object(monitor, "send_telegram", return_value=True) as tg:
+            self.run_main()
+            self.run_main()
+        db.collection.return_value.add.assert_called_once()
+        save.assert_called_once()
+        self.assertEqual(tg.call_count, 2)  # 신규 1회 + 다음 실행 heartbeat
+        self.assertIn("SYNTHETIC-NEW", tg.call_args_list[0].args[0])
+        self.assertIn("신규 없음", tg.call_args_list[1].args[0])
+        self.assertEqual(self.request.call_count, 2)
+        content = self.request.call_args.kwargs["json"]["content"]
+        self.assertIn("SYNTHETIC-NEW", content)
+        self.assertNotIn("SYNTHETIC-SEEN", content)
+
+    def test_telegram_failure_or_opt_out_does_not_contact_discord(self):
+        item = MainTestTelegramPreviewCombinationTest._item("SYNTHETIC", "20240101")
+        with patch.dict(sys.modules, {"firebase_admin": Mock()}), \
+             patch.multiple(monitor, G2B_SERVICE_KEY="fake", FIREBASE_SERVICE_ACCOUNT_JSON="{}",
+                            TELEGRAM_BOT_TOKEN="fake", TELEGRAM_CHAT_ID="fake"), \
+             patch.object(monitor, "fetch_delivery_requests", return_value=[item]), \
+             patch.object(monitor, "load_seen_ids", side_effect=lambda db: set()), \
+             patch.object(monitor, "save_seen_ids"), \
+             patch.object(monitor, "send_telegram", side_effect=[False, True]):
+            with self.assertRaises(SystemExit):
+                self.run_main()
+            del os.environ["DISCORD_DELIVERY_WEBHOOK_URL"]
+            self.run_main()
+        self.request.assert_not_called()
 
 
 if __name__ == "__main__":
