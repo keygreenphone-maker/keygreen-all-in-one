@@ -25,7 +25,7 @@ UNKNOWN = '설계사: 미확인\n시공사: 미확인\n출처: 미확인'
 def row(role, **overrides):
     design = role == 'design'
     return {
-        'cntrctNm': PROJECT + ('공사 실시설계 용역' if design else '공사'),
+        ('cntrctNm' if design else 'cnstwkNm'): PROJECT + ('공사 실시설계 용역' if design else '공사'),
         'cntrctDate': '2026-12-01', 'bsnsDivNm': '기술용역' if design else '공사',
         'dminsttList': f'[1^12345^{AGENCY}]',
         'corpList': '[1^공동^x^다른 업체][2^대표^x^설계 & <파트너>]' if design else '[1^대표^x^가상 시공사]',
@@ -73,7 +73,9 @@ class ContractEnrichmentTest(unittest.TestCase):
             p = call.kwargs['params']
             self.assertEqual(p['serviceKey'], 'synthetic+key')
             self.assertEqual(p['inqryDiv'], '1')
-            self.assertEqual(p['cntrctNm'], PROJECT)
+            self.assertEqual(p.get('cntrctNm') or p.get('cnstwkNm'), PROJECT)
+            self.assertIn('cntrctNm' if call.args[0].endswith(contracts._OPERATIONS['design'])
+                          else 'cnstwkNm', p)
             self.assertLessEqual(p['inqryEndDate'], '20261210' if call.args[0].endswith(
                 contracts._OPERATIONS['design']) else '20261215')
             start, end = [dt.datetime.strptime(p[k], '%Y%m%d').date()
@@ -87,12 +89,16 @@ class ContractEnrichmentTest(unittest.TestCase):
         self.assertEqual(contracts.ContractEnricher('').footer(ITEM), UNKNOWN)
         self.get_mock.assert_not_called()
 
+    def test_only_listed_public_contract_vendor_needs_no_representative_marker(self):
+        self.assertEqual(contracts._evidence(row('works', corpList='[1^^x^가상 시공사]')),
+                         ('가상 시공사', '나라장터 계약번호 R26WORKS01'))
+
     def test_confirmed_contract_can_follow_original_material_order(self):
         project = '가상천 지방정원 조성사업(가상교 일원)'
         def get(url, *, params, **kwargs):
             if (url.endswith(contracts._OPERATIONS['works'])
                     and params['inqryBgnDate'] <= '20260508' <= params['inqryEndDate']):
-                return response([row('works', cntrctNm=project, cntrctDate='20260508')])
+                return response([row('works', cnstwkNm=project, cntrctDate='20260508')])
             return response([])
         self.get_mock.side_effect = get
         item = {**ITEM, 'cntrctDlvrReqNm': project + ' 관급자재 구입',
@@ -108,8 +114,8 @@ class ContractEnrichmentTest(unittest.TestCase):
                     row('design', cntrctNm=PROJECT.replace('2공구', '12공구') + '공사 실시설계 용역'),
                 ])
             return response([
-                row('works', cntrctNm=PROJECT + '공사 관급자재 구매'),
-                row('works', cntrctNm=PROJECT + '공사 자재납품공사'),
+                row('works', cnstwkNm=PROJECT + '공사 관급자재 구매'),
+                row('works', cnstwkNm=PROJECT + '공사 자재납품공사'),
                 row('works', bsnsDivNm='물품'),
                 row('works', dminsttList='[1^12345^솔빛시 도로과]'),
             ]) if kwargs['params']['inqryEndDate'] == '20261210' else response([])

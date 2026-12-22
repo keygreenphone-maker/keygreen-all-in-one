@@ -16,6 +16,7 @@ _OPERATIONS = {
     'design': 'getCntrctInfoListServcPPSSrch',
     'works': 'getCntrctInfoListCnstwkPPSSrch',
 }
+_TITLE_FIELD = {'design': 'cntrctNm', 'works': 'cnstwkNm'}
 _WINDOW_DAYS = 7
 _WINDOW_COUNT = 6
 _PAGE_SIZE = 50
@@ -73,7 +74,7 @@ def _agency_matches(row, agency):
 
 
 def _project(row, role):
-    title = _text(row.get('cntrctNm'))
+    title = _text(row.get(_TITLE_FIELD[role]))
     division = _key(row.get('bsnsDivNm'))
     if _EXCLUDED.search(_key(title)):
         return ''
@@ -91,7 +92,7 @@ def _evidence(row):
     if not groups or any(len(g) < 4 or not _text(g[3]) for g in groups):
         return None
     reps = [g for g in groups if _key(g[1]) in {'대표', '대표업체'}]
-    if not reps and len(groups) == 1 and _key(groups[0][1]) in {'단독', '단독업체'}:
+    if not reps and len(groups) == 1:
         reps = groups
     if len(reps) != 1:
         return None
@@ -188,7 +189,7 @@ class ContractEnricher:
                 data = self._read_page(role, {
                     'serviceKey': self._key, 'type': 'json', 'inqryDiv': '1',
                     'inqryBgnDate': start.strftime('%Y%m%d'), 'inqryEndDate': end.strftime('%Y%m%d'),
-                    'cntrctNm': query, 'pageNo': str(page), 'numOfRows': str(_PAGE_SIZE),
+                    _TITLE_FIELD[role]: query, 'pageNo': str(page), 'numOfRows': str(_PAGE_SIZE),
                 })
                 if data is None:
                     return None
