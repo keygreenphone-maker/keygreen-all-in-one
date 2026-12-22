@@ -44,6 +44,15 @@ class MonitorStepGuardTest(unittest.TestCase):
     def setUp(self):
         self.if_expr = _load_monitor_step()["if"]
 
+    def test_contract_key_is_separate_and_only_in_monitor_execution_environment(self):
+        step = _load_monitor_step()
+        workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(step["env"]["G2B_SERVICE_KEY"], "${{ secrets.G2B_SERVICE_KEY }}")
+        self.assertEqual(step["env"]["G2B_CONTRACT_SERVICE_KEY"], "${{ secrets.G2B_CONTRACT_SERVICE_KEY }}")
+        using_key = [s for job in workflow["jobs"].values() for s in job["steps"]
+                     if "G2B_CONTRACT_SERVICE_KEY" in s.get("env", {})]
+        self.assertEqual(using_key, [step])
+
     def test_test_telegram_bypasses_time_guard(self):
         """test_telegram=true면 주말/공휴일/허용시간 가드와 무관하게 실행돼야 한다 (#137 회귀)."""
         self.assertTrue(
