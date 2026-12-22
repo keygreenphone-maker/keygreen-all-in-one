@@ -1,0 +1,57 @@
+name: G2B contract release check (no sends)
+on:
+  push:
+    branches: [diagnostics/g2b-contract-release-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests PyYAML
+      - run: python -m unittest discover -s tests -q
+      - name: Verify live contract schema and matching
+        env:
+          G2B_CONTRACT_SERVICE_KEY: ${{ secrets.G2B_CONTRACT_SERVICE_KEY }}
+          PYTHONPATH: scripts
+        run: |
+          python - <<'PY'
+          import concurrent.futures
+          import os
+          import time
+          import g2b_contract_enrichment as m
+          key = os.environ['G2B_CONTRACT_SERVICE_KEY']
+          def check(role):
+              c = m.ContractEnricher(key)
+              c._deadline = time.monotonic() + 25
+              params = dict(serviceKey=c._key, inqryDiv='1', inqryBgnDate='20260818',
+                            inqryEndDate='20260820', pageNo='1', numOfRows='50', type='json',
+                            cntrctNm='설계' if role == 'design' else '공사')
+              result = c._read_page(role, params)
+              if result is None:
+                  print(role, 'request or schema failure', flush=True)
+                  return False
+              rows, total = result
+              valid = 0
+              for r in rows:
+                  date = m._date(r.get('cntrctDate') or r.get('cntrctCnclsDate'))
+                  agencies = m._groups(r.get('dminsttList'))
+                  project = m._project(r, role)
+                  if not (date and project and agencies and len(agencies[0]) >= 3 and m._evidence(r)):
+                      continue
+                  if m._agency_matches(r, m._key(agencies[0][2])):
+                      valid += 1
+              print(role, 'total:', total, 'sample rows accepted:', valid, flush=True)
+              return valid > 0
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+              checks = list(pool.map(check, ('design', 'works')))
+          item = dict(cntrctDlvrReqNm='안양천 지방정원 조성사업(덕천교 일원) 관급자재 구입',
+                      dminsttNm='경기도 안양시', IntlCntrctDlvrReqDate='20260421', cntrctDlvrReqDate='20261217')
+          lines = m.ContractEnricher(key).footer(item).splitlines()
+          known = '금성내추럴산업' in lines[1]
+          safe = lines[1] == '시공사: 미확인' or known
+          print('Known delivery: contractor verified:', known, 'no incorrect contractor:', safe, flush=True)
+          raise SystemExit(not (all(checks) and safe))
+          PY
