@@ -20,6 +20,8 @@ jobs:
           import json
           import os
           import re
+          import socket
+          import ssl
           import urllib.error
           import urllib.parse
           import urllib.request
@@ -39,16 +41,18 @@ jobs:
               return s if re.fullmatch(r'[0-9]{1,3}', s) else 'unknown'
 
           def probe(entry):
-              label, operation, name = entry
-              query = dict(ServiceKey=key, pageNo=1, numOfRows=3, type='json',
+              label, operation, name, authenticated = entry
+              query = dict(pageNo=1, numOfRows=3, type='json',
                            inqryDiv=1, inqryBgnDate='20260818', inqryEndDate='20260820')
+              if authenticated:
+                  query['serviceKey'] = key
               if name:
                   query['cntrctNm'] = name
               request = urllib.request.Request(base + operation + '?' + urllib.parse.urlencode(query),
                   headers={'Accept': 'application/json', 'User-Agent': 'Keygreen contract API verification/1.0'})
               try:
                   try:
-                      response = urllib.request.build_opener(NoRedirect()).open(request, timeout=25)
+                      response = urllib.request.build_opener(NoRedirect()).open(request, timeout=35)
                   except urllib.error.HTTPError as response_error:
                       response = response_error
                   with response:
@@ -77,16 +81,21 @@ jobs:
                   total = int(body.get('totalCount', 0) or 0)
                   ok = status == 200 and code == '00' and total > 0 and has_contract_and_vendor
                   return ok, f'{label}: HTTP {status}; API code={code}; total={total}; rows={len(rows)}; contract number and vendor present={bool(has_contract_and_vendor)}'
-              except (TimeoutError, urllib.error.URLError):
-                  return False, f'{label}: network request failed or timed out'
+              except (TimeoutError, urllib.error.URLError, OSError) as exc:
+                  reason = getattr(exc, 'reason', exc)
+                  kind = ('timeout' if isinstance(reason, TimeoutError) else
+                          'DNS' if isinstance(reason, socket.gaierror) else
+                          'TLS' if isinstance(reason, ssl.SSLError) else 'other network error')
+                  return False, f'{label}: {kind}'
               except Exception:
                   return False, f'{label}: unexpected response schema'
 
-          targets = [('construction', 'getCntrctInfoListCnstwkPPSSrch', ''),
-                     ('design services', 'getCntrctInfoListServcPPSSrch', '설계')]
-          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+          targets = [('construction', 'getCntrctInfoListCnstwkPPSSrch', '', True),
+                     ('design services', 'getCntrctInfoListServcPPSSrch', '설계', True),
+                     ('unauthenticated control', 'getCntrctInfoListCnstwkPPSSrch', '', False)]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
               results = list(pool.map(probe, targets))
           for _, line in results:
               print(line, flush=True)
-          raise SystemExit(0 if all(ok for ok, _ in results) else 1)
+          raise SystemExit(0 if all(ok for ok, _ in results[:2]) else 1)
           PY
