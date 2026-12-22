@@ -35,6 +35,7 @@ jobs:
                   print(role, 'request or schema failure', flush=True)
                   return False
               rows, total = result
+              print(role, 'title diagnostics', Counter((bool(r.get('cntrctNm')), bool(m._EXCLUDED.search(m._key(r.get('cntrctNm')))), tuple(t for t in ('물품','용역','외자','공사') if t in m._key(r.get('bsnsDivNm'))), len(m._groups(r.get('corpList'))[0]) if m._groups(r.get('corpList')) else 0) for r in rows), flush=True)
               print(role, 'schema', Counter((bool(m._date(r.get('cntrctDate') or r.get('cntrctCnclsDate'))), bool(m._groups(r.get('dminsttList'))), bool(m._project(r, role)), bool(m._evidence(r))) for r in rows), flush=True)
               for field in ('corpList', 'dminsttList'):
                   print(role, field, 'structure', Counter((type(r.get(field)).__name__, len(m._groups(r.get(field)))) for r in rows), flush=True)
