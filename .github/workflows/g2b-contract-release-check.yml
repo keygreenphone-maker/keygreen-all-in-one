@@ -29,7 +29,7 @@ jobs:
               c._deadline = time.monotonic() + 25
               params = dict(serviceKey=c._key, inqryDiv='1', inqryBgnDate='20260818',
                             inqryEndDate='20260820', pageNo='1', numOfRows='50', type='json',
-                            cntrctNm='설계' if role == 'design' else '공사')
+                            **{m._TITLE_FIELD[role]: '설계' if role == 'design' else '공사'})
               result = c._read_page(role, params)
               if result is None:
                   print(role, 'request or schema failure', flush=True)
