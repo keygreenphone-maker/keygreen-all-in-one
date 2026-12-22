@@ -87,6 +87,10 @@ class ContractEnrichmentTest(unittest.TestCase):
         self.assertEqual(contracts.ContractEnricher('').footer(ITEM), UNKNOWN)
         self.get_mock.assert_not_called()
 
+    def test_only_listed_public_contract_vendor_needs_no_representative_marker(self):
+        self.assertEqual(contracts._evidence(row('works', corpList='[1^^x^가상 시공사]')),
+                         ('가상 시공사', '나라장터 계약번호 R26WORKS01'))
+
     def test_confirmed_contract_can_follow_original_material_order(self):
         project = '가상천 지방정원 조성사업(가상교 일원)'
         def get(url, *, params, **kwargs):

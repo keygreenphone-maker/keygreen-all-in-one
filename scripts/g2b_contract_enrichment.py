@@ -91,7 +91,7 @@ def _evidence(row):
     if not groups or any(len(g) < 4 or not _text(g[3]) for g in groups):
         return None
     reps = [g for g in groups if _key(g[1]) in {'대표', '대표업체'}]
-    if not reps and len(groups) == 1 and _key(groups[0][1]) in {'단독', '단독업체'}:
+    if not reps and len(groups) == 1:
         reps = groups
     if len(reps) != 1:
         return None
