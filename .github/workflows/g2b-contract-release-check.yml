@@ -21,6 +21,7 @@ jobs:
           import concurrent.futures
           import os
           import time
+          from collections import Counter
           import g2b_contract_enrichment as m
           key = os.environ['G2B_CONTRACT_SERVICE_KEY']
           def check(role):
@@ -34,6 +35,10 @@ jobs:
                   print(role, 'request or schema failure', flush=True)
                   return False
               rows, total = result
+              print(role, 'schema', Counter((bool(m._date(r.get('cntrctDate') or r.get('cntrctCnclsDate'))), bool(m._groups(r.get('dminsttList'))), bool(m._project(r, role)), bool(m._evidence(r))) for r in rows), flush=True)
+              for field in ('corpList', 'dminsttList'):
+                  print(role, field, 'structure', Counter((type(r.get(field)).__name__, len(m._groups(r.get(field)))) for r in rows), flush=True)
+              print(role, 'role labels', Counter(g[1] if len(g)>1 and g[1] in {'대표','대표사','대표업체','공동','공동사','구성원','단독','단독업체','주계약자','일반','주업체','Y','N',''} else 'other' for r in rows for g in m._groups(r.get('corpList'))), flush=True)
               valid = 0
               for r in rows:
                   date = m._date(r.get('cntrctDate') or r.get('cntrctCnclsDate'))
