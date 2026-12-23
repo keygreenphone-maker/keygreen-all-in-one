@@ -26,7 +26,6 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from g2b_contract_enrichment import ContractEnricher
 
 # ── 잔디보호매트 물품식별번호 (앱 index.html의 DATA 배열에서 추출) ──────────
 # 앱에 새 제품이 추가되면 이 리스트도 같이 업데이트해야 신규 제품의
@@ -605,7 +604,6 @@ def main():
     failed = 0
     discord_url = os.environ.get("DISCORD_DELIVERY_WEBHOOK_URL", "")
     discord_messages = []
-    contract_enricher = ContractEnricher(os.environ.get("G2B_CONTRACT_SERVICE_KEY", ""))
 
     for item in new_items:
         key = get_item_key(item)
@@ -655,7 +653,7 @@ def main():
 
         # 텔레그램 알림
         message = format_telegram_message(item)
-        if not send_telegram(f"{message}\n{contract_enricher.footer(item)}"):
+        if not send_telegram(message):
             failed += 1
         elif discord_url:
             discord_messages.append(message)
