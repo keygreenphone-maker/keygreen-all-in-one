@@ -1,0 +1,17 @@
+name: G2B today alert preview (read-only, no sends)
+on:
+  push:
+    branches: [test/contract-preview]
+    paths: ['.github/workflows/g2b-today-preview.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests firebase-admin
+      - env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python -u scripts/today_preview.py
