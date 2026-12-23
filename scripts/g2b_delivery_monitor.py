@@ -488,7 +488,7 @@ def build_design_lookup(db):
                 item.get("dminsttNm") or "",
                 _fmt_date(item.get("cntrctDlvrReqDate")),
             )
-            return "\n" + design_line(level, hits)
+            return "\n\n" + design_line(level, hits)
         except Exception as e:
             print(f"[WARN] 설계사 매칭 실패: {type(e).__name__}")
             return ""
