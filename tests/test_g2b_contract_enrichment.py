@@ -144,7 +144,7 @@ class ContractEnrichmentTest(unittest.TestCase):
         fillers = [row('design', cntrctNm=f'다른 사업 {i} 실시설계 용역') for i in range(contracts._PAGE_SIZE)]
 
         def get(url, *, params, **kwargs):
-            if url.endswith(contracts._OPERATIONS['design']) and params['inqryEndDate'] == '20261210':
+            if url.endswith(contracts._OPERATIONS['design']) and params['inqryEndDate'] == '20261203':
                 total = contracts._PAGE_SIZE + 1
                 if params['pageNo'] == '1':
                     return response(fillers, total=total)
@@ -250,5 +250,5 @@ class ContractEnrichmentTest(unittest.TestCase):
         self.assertEqual(firebase.firestore.client.return_value.collection.return_value.add.call_count, 2)
         self.assertEqual(seen, {monitor.get_item_key(i) for i in items})
         save.assert_called_once()
-        self.assertEqual(calls, 2)  # one window per role; cached for the change notice
+        self.assertEqual(calls, 5)  # design 2 + works 3 windows; cached for the change notice
         self.assertEqual(self.get_mock.call_count, calls)

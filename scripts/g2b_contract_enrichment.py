@@ -17,13 +17,13 @@ _OPERATIONS = {
     'works': 'getCntrctInfoListCnstwkPPSSrch',
 }
 _TITLE_FIELD = {'design': 'cntrctNm', 'works': 'cnstwkNm'}
-_WINDOW_DAYS = 30
-_WINDOW_COUNT = {'design': 24, 'works': 24}
+_WINDOW_DAYS = 7  # longer ranges are rejected (resultCode 07)
+_WINDOW_COUNT = {'design': 52, 'works': 52}
 _PAGE_SIZE = 50
 _MAX_PAGES = 2
-_MAX_REQUESTS = 100
-_MAX_SECONDS = 60.0
-_SOCKET_TIMEOUT = 3.0
+_MAX_REQUESTS = 300
+_MAX_SECONDS = 300.0
+_SOCKET_TIMEOUT = 15.0
 _MAX_BYTES = 512 * 1024
 
 # Strip only explicit delivery/role suffixes. Keep geographical and segment text
