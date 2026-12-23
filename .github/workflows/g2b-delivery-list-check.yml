@@ -1,0 +1,19 @@
+name: G2B delivery list (read-only, no sends)
+on:
+  push:
+    branches: [test/contract-preview]
+    paths: ['.github/workflows/g2b-delivery-list-check.yml']
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests
+      - env:
+          G2B_SERVICE_KEY: ${{ secrets.G2B_SERVICE_KEY }}
+          G2B_PROXY_URL: ${{ secrets.G2B_PROXY_URL }}
+          PROXY_SECRET: ${{ secrets.PROXY_SECRET }}
+        run: python -u scripts/g2b_delivery_monitor.py --dry-run --days 60
