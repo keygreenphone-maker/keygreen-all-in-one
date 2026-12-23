@@ -468,30 +468,37 @@ def format_telegram_message(item: dict) -> str:
     return "\n".join(lines)
 
 
-def build_design_lookup(db):
-    """알림에 붙일 '설계사' 줄을 만드는 함수를 돌려준다. 실패해도 알림은 그대로 나간다."""
+def build_design_lookup(db, items):
+    """알림에 붙일 '설계사·시공사' 줄을 만드는 함수를 돌려준다. 실패해도 알림은 그대로 나간다."""
+    matchers = {}
     try:
         from design_contract_sync import load_contracts
-        from design_match import Matcher, design_line
+        from design_match import Matcher, design_line, same_agency
 
-        matcher = Matcher(load_contracts(db))
-        if not matcher.rows:
-            return lambda item: ""
+        design = Matcher(load_contracts(db))
+        if design.rows:
+            matchers["설계사"] = design
+        # 공사계약은 양이 많아 이번 알림의 수요기관 것만 읽는다
+        agencies = {item.get("dminsttNm") or "" for item in items}
+        works = load_contracts(db, "works", lambda r: any(same_agency(a, r[2]) for a in agencies))
+        if design.rows:
+            matchers["시공사"] = Matcher(works, weights=design, prefer="조경")
     except Exception as e:
-        print(f"[WARN] 설계계약 목록을 읽지 못해 설계사 줄 없이 보냅니다: {type(e).__name__}")
-        return lambda item: ""
+        print(f"[WARN] 계약 목록을 일부 읽지 못했습니다: {type(e).__name__}")
 
     def lookup(item):
-        try:
-            level, hits = matcher.find(
-                item.get("cntrctDlvrReqNm") or "",
-                item.get("dminsttNm") or "",
-                _fmt_date(item.get("cntrctDlvrReqDate")),
-            )
-            return "\n\n" + design_line(level, hits)
-        except Exception as e:
-            print(f"[WARN] 설계사 매칭 실패: {type(e).__name__}")
-            return ""
+        lines = []
+        for label, matcher in matchers.items():
+            try:
+                level, hits = matcher.find(
+                    item.get("cntrctDlvrReqNm") or "",
+                    item.get("dminsttNm") or "",
+                    _fmt_date(item.get("cntrctDlvrReqDate")),
+                )
+                lines.append(design_line(level, hits, label))
+            except Exception as e:
+                print(f"[WARN] {label} 매칭 실패: {type(e).__name__}")
+        return "\n\n" + "\n".join(lines) if lines else ""
 
     return lookup
 
@@ -633,7 +640,7 @@ def main():
     discord_url = os.environ.get("DISCORD_DELIVERY_WEBHOOK_URL", "")
     discord_messages = []
 
-    design_lookup = build_design_lookup(db) if new_items else None
+    design_lookup = build_design_lookup(db, new_items) if new_items else None
 
     for item in new_items:
         key = get_item_key(item)

@@ -58,15 +58,24 @@ def same_agency(delivery_agency, contract_agency):
 
 
 class Matcher:
-    """contracts: [계약일 YYYY-MM-DD, 용역명, 수요기관, 업체] 목록."""
+    """contracts: [계약일 YYYY-MM-DD, 계약명, 수요기관, 업체] 목록.
 
-    def __init__(self, contracts):
+    weights: 단어 희귀도를 빌려올 Matcher. 목록이 작을 때(수요기관으로 거른 공사계약) 쓴다.
+    prefer: 계약명에 이 말이 있으면 우선한다(공사는 '조경').
+    """
+
+    def __init__(self, contracts, weights=None, prefer=None):
         self.rows = [(c, _grams(_tokens(c[1]))) for c in contracts
                      if not re.search('감리|건설사업관리|폐기물', c[1])]
-        self.df = collections.Counter(g for _, grams in self.rows for g in grams)
+        self.prefer = prefer
+        if weights:
+            self.df, self.total = weights.df, weights.total
+        else:
+            self.df = collections.Counter(g for _, grams in self.rows for g in grams)
+            self.total = len(self.rows)
 
     def _weight(self, grams):
-        n = len(self.rows)
+        n = self.total
         return sum(math.log((n + 1) / (self.df[g] + 1)) for g in grams)
 
     def find(self, title, agency, order_date):
@@ -91,7 +100,8 @@ class Matcher:
             # 시설 종류(파크골프장·정원 등)가 있는 발주는 설계도 같은 종류여야 한다
             if facility and not any(f in name for f in facility):
                 continue
-            found.append((cover + back / 2, cover, back, date, vendor, name))
+            bonus = 0.1 if self.prefer and self.prefer in name else 0
+            found.append((cover + back / 2 + bonus, cover, back, date, vendor, name))
         if not found:
             return '미확인', []
         found.sort(reverse=True, key=lambda f: (round(f[0], 2), f[3]))
@@ -110,11 +120,11 @@ class Matcher:
         return ('확실' if sure else '추정'), [(vendor, name)]
 
 
-def design_line(level, hits):
+def design_line(level, hits, label='설계사'):
     """텔레그램 HTML 모드용 한 줄."""
     if level == '확실':
-        return f'설계사: {html.escape(hits[0][0])}'
+        return f'{label}: {html.escape(hits[0][0])}'
     if level == '추정':
         parts = ' 또는 '.join(f'{html.escape(v)} ({html.escape(n[:40])})' for v, n in hits)
-        return f'설계사(추정): {parts}'
-    return '설계사: 미확인'
+        return f'{label}(추정): {parts}'
+    return f'{label}: 미확인'

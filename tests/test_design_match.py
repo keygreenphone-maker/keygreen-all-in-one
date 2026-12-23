@@ -58,6 +58,21 @@ class SyncTest(unittest.TestCase):
             'corpList': '[1^도급업체^공동^가^x^k],[2^주계약업체^공동^나^y^k]'})
         self.assertEqual(row, ['2026-12-08', '공원 실시설계', '경기도 이천시', '나, 가'])
 
+    def test_works_rows_keep_landscape_names_only(self):
+        item = {'cnstwkNm': '숙등 공원 조경공사', 'cntrctCnclsDate': '2026-12-08',
+                'dminsttList': '[1^1^부산광역시 북구^x^^^]', 'corpList': '[1^주계약업체^단독^가^y^k]'}
+        self.assertEqual(parse_row(item, 'works')[3], '가')
+        self.assertIsNone(parse_row({**item, 'cnstwkNm': '공원 전기공사'}, 'works'))
+
+    def test_contractor_line_prefers_landscape_contract(self):
+        base = Matcher(ROWS)
+        m = Matcher([['2026-01-01', '숙등 파크 신축 건축공사', '부산광역시 북구', '건축사'],
+                     ['2026-01-01', '숙등 파크 신축 조경공사', '부산광역시 북구', '조경사']],
+                    weights=base, prefer='조경')
+        level, hits = m.find('숙등 파크 신축공사(조경)', '부산광역시 북구', '2026-12-22')
+        self.assertEqual(hits[0][0], '조경사')
+        self.assertTrue(design_line(level, hits, '시공사').startswith('시공사'))
+
     def test_week_starts_skips_stored_history_only(self):
         recent, missing = week_starts(dt.date(2026, 12, 23), {'2026-12-21', '2026-11-09'})
         self.assertEqual(recent[0], dt.date(2026, 12, 21))
