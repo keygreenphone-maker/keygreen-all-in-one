@@ -17,12 +17,12 @@ _OPERATIONS = {
     'works': 'getCntrctInfoListCnstwkPPSSrch',
 }
 _TITLE_FIELD = {'design': 'cntrctNm', 'works': 'cnstwkNm'}
-_WINDOW_DAYS = 7
-_WINDOW_COUNT = 6
+_WINDOW_DAYS = 30
+_WINDOW_COUNT = {'design': 24, 'works': 24}
 _PAGE_SIZE = 50
 _MAX_PAGES = 2
-_MAX_REQUESTS = 32
-_MAX_SECONDS = 12.0
+_MAX_REQUESTS = 100
+_MAX_SECONDS = 60.0
 _SOCKET_TIMEOUT = 3.0
 _MAX_BYTES = 512 * 1024
 
@@ -32,12 +32,20 @@ _DELIVERY_SUFFIX = re.compile(
     r'(?:\s*[-–·,:]\s*|\s+|(?=\())(?:\(?\s*관급\s*(?:자재|물품)\b[^()]*'
     r'(?:\([^()]*\))?\)?|\(\s*잔디\s*보호\s*매트\s*\))$'
 )
+# Delivery titles also end in “-잔디보호매트” or start with “[관급자재]”.
+_MATERIAL_TAIL = re.compile(
+    r'\s*[-–·,:_]\s*잔디\s*보호\s*매트(?:\s*(?:구입|구매|설치|납품))?$')
+_MATERIAL_HEAD = re.compile(r'^\s*[\[(]\s*(?:관급|사급)[^\])]*[\])]\s*')
+# Trade and multi-year contract tags are not part of the project name.
+_ROUND_TAG = re.compile(r'\s*\((?:장기\s*계속|\d+\s*차)[^()]*\)')
+_TRADE_TAG = re.compile(r'\s*\((?:조경|건축|토목)(?:\s*공사)?\)\s*$')
+
 _DESIGN_SUFFIX = re.compile(
     r'\s*[-–·,:]?\s*(?:(?:기본\s*(?:및|·|/|,)\s*)?(?:기본\s*설계|실시\s*설계)'
     r'(?:\s*용역)?|설계\s*용역)$'
 )
 _EXCLUDED = re.compile(r'관급|자재|물품|구매|구입|납품|제조|감리|건설사업관리|폐기물|철거|별도발주')
-_WORKS_SUFFIX = re.compile(r'\s*공사$')
+_WORKS_SUFFIX = re.compile(r'\s*(?:공사|사업)$')
 _PACKED = re.compile(r'\[([^\[\]]*)\]')
 _CONTRACT_NUMBER = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,39}')
 
@@ -74,7 +82,7 @@ def _agency_matches(row, agency):
 
 
 def _project(row, role):
-    title = _text(row.get(_TITLE_FIELD[role]))
+    title = _TRADE_TAG.sub('', _ROUND_TAG.sub('', _text(row.get(_TITLE_FIELD[role])))).strip()
     division = _key(row.get('bsnsDivNm'))
     if _EXCLUDED.search(_key(title)):
         return ''
@@ -181,7 +189,7 @@ class ContractEnricher:
             search_end = anchor
         match = None
         found = False
-        for offset in range(_WINDOW_COUNT):
+        for offset in range(_WINDOW_COUNT[role]):
             end = search_end - dt.timedelta(days=offset * _WINDOW_DAYS)
             start = end - dt.timedelta(days=_WINDOW_DAYS - 1)
             total = None
@@ -207,6 +215,8 @@ class ContractEnricher:
                     found, match = True, _evidence(row)
                 if page * _PAGE_SIZE >= total:
                     break
+            if found:
+                break  # Newest window with a match; older ones are not needed.
         return match
 
     def footer(self, item):
@@ -214,7 +224,10 @@ class ContractEnricher:
         if self._key:
             try:
                 title = _text(item.get('cntrctDlvrReqNm'))
-                delivery_project = _DELIVERY_SUFFIX.sub('', title)
+                delivery_project = _MATERIAL_HEAD.sub(
+                    '', _MATERIAL_TAIL.sub('', _DELIVERY_SUFFIX.sub('', title)))
+                stripped = delivery_project != title
+                delivery_project = _TRADE_TAG.sub('', delivery_project).strip()
                 query = _WORKS_SUFFIX.sub('', delivery_project).strip()
                 agency = _key(item.get('dminsttNm'))
                 dates = [_date(item.get(field)) for field in ('IntlCntrctDlvrReqDate', 'cntrctDlvrReqDate')]
@@ -224,7 +237,7 @@ class ContractEnricher:
                 # the project segment even when the name does not end in 공사.
                 if (anchor and agency and 4 <= len(_key(query)) <= 120
                         and not _EXCLUDED.search(_key(query))
-                        and (delivery_project != title or _WORKS_SUFFIX.search(delivery_project))):
+                        and (stripped or _WORKS_SUFFIX.search(delivery_project))):
                     cache_key = (_key(query), agency, anchor, search_end)
                     if cache_key not in self._cache:
                         if not self._deadline:

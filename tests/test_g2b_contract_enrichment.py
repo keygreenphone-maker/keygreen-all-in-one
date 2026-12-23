@@ -80,10 +80,17 @@ class ContractEnrichmentTest(unittest.TestCase):
                 contracts._OPERATIONS['design']) else '20261215')
             start, end = [dt.datetime.strptime(p[k], '%Y%m%d').date()
                           for k in ('inqryBgnDate', 'inqryEndDate')]
-            self.assertEqual((end - start).days, 6)
+            self.assertEqual((end - start).days, contracts._WINDOW_DAYS - 1)
         calls = self.get_mock.call_count
         self.assertEqual(lookup.footer({**ITEM, 'cntrctDlvrReqChgOrd': '01'}), footer)
         self.assertEqual(self.get_mock.call_count, calls)
+
+    def test_strips_trailing_material_name_and_leading_tag(self):
+        for name in (PROJECT + '공사-잔디보호매트', '[관급자재]' + PROJECT + '공사(조경)-잔디보호매트'):
+            with self.subTest(name=name):
+                footer = contracts.ContractEnricher('fake').footer({**ITEM, 'cntrctDlvrReqNm': name})
+                self.assertIn('시공사: 가상 시공사', footer)
+                self.assertIn('설계 — 나라장터 계약번호 R26DESIGN1', footer)
 
     def test_missing_key_uses_no_transport(self):
         self.assertEqual(contracts.ContractEnricher('').footer(ITEM), UNKNOWN)
@@ -137,7 +144,7 @@ class ContractEnrichmentTest(unittest.TestCase):
         fillers = [row('design', cntrctNm=f'다른 사업 {i} 실시설계 용역') for i in range(contracts._PAGE_SIZE)]
 
         def get(url, *, params, **kwargs):
-            if url.endswith(contracts._OPERATIONS['design']) and params['inqryEndDate'] == '20261203':
+            if url.endswith(contracts._OPERATIONS['design']) and params['inqryEndDate'] == '20261210':
                 total = contracts._PAGE_SIZE + 1
                 if params['pageNo'] == '1':
                     return response(fillers, total=total)
@@ -243,5 +250,5 @@ class ContractEnrichmentTest(unittest.TestCase):
         self.assertEqual(firebase.firestore.client.return_value.collection.return_value.add.call_count, 2)
         self.assertEqual(seen, {monitor.get_item_key(i) for i in items})
         save.assert_called_once()
-        self.assertEqual(calls, 2 * contracts._WINDOW_COUNT)
+        self.assertEqual(calls, 2)  # one window per role; cached for the change notice
         self.assertEqual(self.get_mock.call_count, calls)
