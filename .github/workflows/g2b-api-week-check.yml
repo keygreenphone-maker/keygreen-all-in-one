@@ -1,0 +1,17 @@
+name: G2B contract API week check (read-only, no sends)
+on:
+  push:
+    branches: [test/contract-preview]
+    paths: ['.github/workflows/g2b-api-week-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests
+      - env:
+          KEY: ${{ secrets.G2B_CONTRACT_SERVICE_KEY }}
+        run: python -u scripts/api_week_check.py
