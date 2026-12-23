@@ -17,6 +17,7 @@ URL = ('https://apis.data.go.kr/1230000/ao/CntrctInfoService/'
 COLLECTION = 'designContracts'
 HISTORY_WEEKS = 156   # 약 3년
 REFRESH_WEEKS = 6     # 늦게 등록되는 계약 때문에 최근 주는 다시 받는다
+FORMAT = 2            # 저장 형식이 바뀌면 올린다. 옛 형식의 주는 다시 받는다
 
 
 def parse_row(item):
@@ -30,7 +31,8 @@ def parse_row(item):
     if '설계' not in title or not agencies or not corps:
         return None
     lead = next((g for g in corps if g[1] == '주계약업체'), corps[0])
-    vendor = lead[3] + (f' 외 {len(corps) - 1}곳' if len(corps) > 1 else '')
+    # 대표업체를 앞에 두고 공동 참여 업체를 모두 적는다
+    vendor = ', '.join(dict.fromkeys([lead[3]] + [g[3] for g in corps]))
     return [date, title, ' '.join(agencies), vendor]
 
 
@@ -87,6 +89,11 @@ def load_contracts(db):
     return rows
 
 
+def current_weeks(db):
+    return {d.id for d in db.collection(COLLECTION).stream(timeout=60)
+            if d.to_dict().get('v') == FORMAT}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--minutes', type=float, default=20)
@@ -99,7 +106,7 @@ def main():
     db = firestore.client()
     key = unquote(os.environ['G2B_CONTRACT_SERVICE_KEY'].strip())
 
-    stored = {ref.id for ref in db.collection(COLLECTION).list_documents()}
+    stored = current_weeks(db)
     recent, missing = week_starts(dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date(), stored)
     deadline = time.monotonic() + args.minutes * 60
     done = failed = 0
@@ -112,10 +119,10 @@ def main():
             print(f'{start} 실패: {error}')
             failed += 1
             continue
-        db.collection(COLLECTION).document(start.isoformat()).set({'data': pack(rows)})
+        db.collection(COLLECTION).document(start.isoformat()).set({'data': pack(rows), 'v': FORMAT})
         done += 1
         print(f'{start} {len(rows)}건', flush=True)
-    stored = {ref.id for ref in db.collection(COLLECTION).list_documents()}
+    stored = current_weeks(db)
     print(f'이번 {done}주 저장, 실패 {failed}, 누적 {len(stored)}/{HISTORY_WEEKS}주')
     if done == 0:
         sys.exit(1)
