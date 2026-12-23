@@ -468,6 +468,34 @@ def format_telegram_message(item: dict) -> str:
     return "\n".join(lines)
 
 
+def build_design_lookup(db):
+    """알림에 붙일 '설계사' 줄을 만드는 함수를 돌려준다. 실패해도 알림은 그대로 나간다."""
+    try:
+        from design_contract_sync import load_contracts
+        from design_match import Matcher, design_line
+
+        matcher = Matcher(load_contracts(db))
+        if not matcher.rows:
+            return lambda item: ""
+    except Exception as e:
+        print(f"[WARN] 설계계약 목록을 읽지 못해 설계사 줄 없이 보냅니다: {type(e).__name__}")
+        return lambda item: ""
+
+    def lookup(item):
+        try:
+            level, hits = matcher.find(
+                item.get("cntrctDlvrReqNm") or "",
+                item.get("dminsttNm") or "",
+                _fmt_date(item.get("cntrctDlvrReqDate")),
+            )
+            return "\n" + design_line(level, hits)
+        except Exception as e:
+            print(f"[WARN] 설계사 매칭 실패: {type(e).__name__}")
+            return ""
+
+    return lookup
+
+
 def get_item_key(item: dict) -> str:
     """중복 판단용 고유키 (납품요구번호 + 변경차수 + 물품식별번호 + 물품순번)
 
@@ -605,6 +633,8 @@ def main():
     discord_url = os.environ.get("DISCORD_DELIVERY_WEBHOOK_URL", "")
     discord_messages = []
 
+    design_lookup = build_design_lookup(db) if new_items else None
+
     for item in new_items:
         key = get_item_key(item)
         seen_ids.add(key)
@@ -653,7 +683,7 @@ def main():
 
         # 텔레그램 알림
         message = format_telegram_message(item)
-        if not send_telegram(message):
+        if not send_telegram(message + design_lookup(item)):
             failed += 1
         elif discord_url:
             discord_messages.append(message)

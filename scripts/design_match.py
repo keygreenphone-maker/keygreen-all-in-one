@@ -14,6 +14,8 @@ _GENERIC = re.compile(
     r'파크골프장|파크|골프장|체육공원|공원|녹지|광장|정원|도시숲|생활환경숲|생활밀착형숲|숲|실외|체육시설|'
     r'운동장|농촌공간|기후대응|복합문화|쉼터|놀이터|산책로|지방|지구|마을|다목적|\d+')
 _FACILITY = re.compile(r'파크골프장|골프장|체육공원|공원|정원|광장|도시숲|숲|운동장|녹지')
+# 같은 사업 이름이 붙어도 조경 설계가 아닌 부대 용역. 발주명에 같은 말이 있으면 남긴다.
+_SIDE = ('설계의도', '도로', '주차장', '진입로', '조명', '전기', '통신', '소방', '지장물')
 # 행정구역 통합·개칭 전후 이름
 _PROVINCE_ALIAS = {
     '전남광주통합특별시': {'전남광주통합특별시', '전라남도', '광주광역시'},
@@ -78,6 +80,8 @@ class Matcher:
         for (date, name, buyer, vendor), grams in self.rows:
             shared = query & grams
             if not shared or (order_date and date > order_date) or not same_agency(agency, buyer):
+                continue
+            if any(w in name and w not in title for w in _SIDE):
                 continue
             cover = self._weight(shared) / total
             back = self._weight(shared) / (self._weight(grams) or 1)

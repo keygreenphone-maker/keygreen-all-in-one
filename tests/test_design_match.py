@@ -36,6 +36,11 @@ class MatchTest(unittest.TestCase):
     def test_design_after_order_is_ignored(self):
         self.assertEqual(self.m.find('학야리 파크골프장 조성사업', '강원특별자치도 고성군', '2023-01-01')[0], '미확인')
 
+    def test_side_contracts_are_ignored(self):
+        m = Matcher([['2026-01-01', '숙등 파크 일원 도로정비공사 실시설계용역', '부산광역시 북구', '가'],
+                     ['2026-01-01', '숙등 파크 신축공사 설계의도구현 용역', '부산광역시 북구', '나']])
+        self.assertEqual(m.find('숙등 파크 신축공사(조경)', '부산광역시 북구', '2026-12-22')[0], '미확인')
+
     def test_line_escapes_html(self):
         self.assertEqual(design_line('확실', [('A&B', 'x')]), '설계사: A&amp;B')
         self.assertEqual(design_line('미확인', []), '설계사: 미확인')
