@@ -56,7 +56,7 @@ class SyncTest(unittest.TestCase):
             'cntrctNm': '공원 실시설계', 'cntrctCnclsDate': '2026-12-08',
             'dminsttList': '[1^1^경기도 이천시^지방자치단체^^^]',
             'corpList': '[1^도급업체^공동^가^x^k],[2^주계약업체^공동^나^y^k]'})
-        self.assertEqual(row, ['2026-12-08', '공원 실시설계', '경기도 이천시', '나 외 1곳'])
+        self.assertEqual(row, ['2026-12-08', '공원 실시설계', '경기도 이천시', '나, 가'])
 
     def test_week_starts_skips_stored_history_only(self):
         recent, missing = week_starts(dt.date(2026, 12, 23), {'2026-12-21', '2026-11-09'})
