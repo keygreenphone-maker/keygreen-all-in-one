@@ -16,8 +16,8 @@ the works search can extend up to 21 days beyond it, but not beyond the change d
 The title rules recognize only explicit works and design patterns.
 A missing or ambiguous record, incomplete search, or service failure yields
 `미확인` for that role and does not stop the notice. The search is not exhaustive:
-there are 24 thirty-day windows per role (newest first, stopping at a match),
-at most two pages per role/window, and a shared cap of 100 requests and 60 seconds
+there are 52 seven-day windows per role (newest first, stopping at a match),
+at most two pages per role/window, and a shared cap of 300 requests and 300 seconds
 from the first lookup.
 Older contracts and some title variants will therefore remain unconfirmed.
 

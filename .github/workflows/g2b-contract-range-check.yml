@@ -1,36 +1,30 @@
-name: G2B contract date range check (no sends)
+name: G2B contract lookup check (no sends)
 on:
   push:
     branches: [test/contract-preview]
     paths: ['.github/workflows/g2b-contract-range-check.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Probe date ranges
+      - uses: actions/checkout@v4
+      - run: pip install requests
+      - name: Look up the two sample deliveries
         env:
           K: ${{ secrets.G2B_CONTRACT_SERVICE_KEY }}
+          PYTHONPATH: scripts
         run: |
-          python3 - <<'PY'
-          import datetime as dt, json, os, time, urllib.parse, urllib.request
-          key = urllib.parse.unquote(os.environ['K'].strip())
-          base = 'https://apis.data.go.kr/1230000/ao/CntrctInfoService/getCntrctInfoListCnstwkPPSSrch'
-          end = dt.date(2026, 12, 22)
-          for days in (3, 7, 14, 28, 30):
-              q = dict(serviceKey=key, type='json', inqryDiv='1', pageNo='1', numOfRows='50',
-                       cnstwkNm='파크골프장 조성',
-                       inqryBgnDate=(end - dt.timedelta(days=days - 1)).strftime('%Y%m%d'),
-                       inqryEndDate=end.strftime('%Y%m%d'))
+          python3 -u - <<'PY'
+          import os, time, g2b_contract_enrichment as m
+          e = m.ContractEnricher(os.environ['K'])
+          for name, agency, first in (
+                  ('진위천변 파크골프장 조성공사-잔디보호매트', '경기도 용인시', '20261222'),
+                  ('[관급자재]숙등 공유어울림파크 신축공사(조경)-잔디보호매트', '부산광역시 북구', '20260922')):
               t = time.monotonic()
-              try:
-                  with urllib.request.urlopen(base + '?' + urllib.parse.urlencode(q), timeout=40) as r:
-                      data = json.loads(r.read())
-                  head = next((v.get('header') for v in data.values() if isinstance(v, dict) and v.get('header')), {})
-                  total = data.get('response', {}).get('body', {}).get('totalCount')
-                  out = f"code={head.get('resultCode')} msg={head.get('resultMsg')} total={total}"
-              except Exception as e:
-                  out = type(e).__name__
-              print(f'{days}d: {out} {time.monotonic() - t:.1f}s', flush=True)
+              print(name, e.footer({'cntrctDlvrReqNm': name, 'dminsttNm': agency,
+                    'IntlCntrctDlvrReqDate': first, 'cntrctDlvrReqDate': '20261222'}), sep='\n')
+              print(f'RESULT requests={e._requests} {time.monotonic() - t:.0f}s')
           PY
