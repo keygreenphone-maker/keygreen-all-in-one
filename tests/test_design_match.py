@@ -41,6 +41,10 @@ class MatchTest(unittest.TestCase):
                      ['2026-01-01', '숙등 파크 신축공사 설계의도구현 용역', '부산광역시 북구', '나']])
         self.assertEqual(m.find('숙등 파크 신축공사(조경)', '부산광역시 북구', '2026-12-22')[0], '미확인')
 
+    def test_parking_mentioned_in_park_design_is_kept(self):
+        m = Matcher(ROWS + [['2026-10-02', '북삼인평공원 실시설계(지하주차장, 공원) 용역', '경상북도 칠곡군', '경호']])
+        self.assertEqual(m.find('북삼 인평공원 조성사업', '경상북도 칠곡군', '2026-12-21')[1][0][0], '경호')
+
     def test_line_escapes_html(self):
         self.assertEqual(design_line('확실', [('A&B', 'x')]), '설계사: A&amp;B')
         self.assertEqual(design_line('미확인', []), '설계사: 미확인')
