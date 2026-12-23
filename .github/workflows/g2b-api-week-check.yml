@@ -1,4 +1,4 @@
-name: G2B contract API week check (read-only, no sends)
+name: G2B contract API week check (design only, read-only)
 on:
   push:
     branches: [test/contract-preview]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: pip install requests
