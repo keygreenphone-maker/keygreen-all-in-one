@@ -16,3 +16,4 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: python -u scripts/match_check.py
 # rerun
+# rerun2
