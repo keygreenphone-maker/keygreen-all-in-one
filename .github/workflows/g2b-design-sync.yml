@@ -14,7 +14,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,4 +29,4 @@ jobs:
         env:
           G2B_CONTRACT_SERVICE_KEY: ${{ secrets.G2B_CONTRACT_SERVICE_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: python -u scripts/design_contract_sync.py --kind works --minutes 30
+        run: python -u scripts/design_contract_sync.py --kind works --minutes 120
