@@ -15,3 +15,4 @@ jobs:
       - env:
           KEY: ${{ secrets.G2B_CONTRACT_SERVICE_KEY }}
         run: python -u scripts/one_check.py
+# works
