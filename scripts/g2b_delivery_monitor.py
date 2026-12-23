@@ -577,8 +577,12 @@ def main():
 
         print(f"[INFO] {label} {len(targets)}건 발송 (저장/이력 갱신 없음)")
         failed = 0
+        enricher = ContractEnricher(os.environ.get("G2B_CONTRACT_SERVICE_KEY", ""))
         for item in targets:
-            if not send_telegram(format_telegram_message(item), chat_id=preview_chat_id):
+            footer = enricher.footer(item)
+            print(f"[TEST] {item.get('cntrctDlvrReqNm')}\n{footer}\n[TEST] 조회 요청 누적 {enricher._requests}회")
+            message = f"[테스트] 실제 신규 발주 아님\n{format_telegram_message(item)}\n{footer}"
+            if not send_telegram(message, chat_id=preview_chat_id):
                 failed += 1
         if failed:
             print(f"[ERROR] {label} 발송 실패 {failed}/{len(targets)}건")
