@@ -1,0 +1,59 @@
+import datetime as dt
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
+from design_contract_sync import parse_row, week_starts
+from design_match import Matcher, design_line, same_agency
+
+ROWS = [
+    ['2023-11-27', '학야리 파크골프장 조성사업 실시설계용역', '강원특별자치도 고성군', '반석'],
+    ['2026-12-15', '파크골프장 조성공사 실시설계 용역', '전남광주통합특별시 여수시', '중원'],
+    ['2025-10-17', '영암 현충공원 조성사업 기본 및 실시설계 용역', '전라남도 영암군', '라온'],
+    ['2023-06-12', '증포동 둘레길 조성공사 실시설계용역', '경기도 이천시', '비젼'],
+]
+
+
+class MatchTest(unittest.TestCase):
+    def setUp(self):
+        self.m = Matcher(ROWS)
+
+    def test_sure_match(self):
+        level, hits = self.m.find('학야리 파크골프장 조성사업 관급자재(잔디보호매트)', '강원특별자치도 고성군', '2026-12-15')
+        self.assertEqual((level, hits[0][0]), ('확실', '반석'))
+
+    def test_other_region_generic_title_is_unknown(self):
+        self.assertEqual(self.m.find('대마 파크골프장 조성사업', '전남광주통합특별시 영광군', '2026-12-18')[0], '미확인')
+
+    def test_renamed_province_is_same_agency(self):
+        self.assertTrue(same_agency('전남광주통합특별시 영암군', '전라남도 영암군'))
+        self.assertFalse(same_agency('강원특별자치도 고성군', '경상남도 고성군'))
+
+    def test_different_facility_is_not_a_match(self):
+        self.assertEqual(self.m.find('증포동 체육공원 조성사업', '경기도 이천시', '2026-12-15')[0], '미확인')
+
+    def test_design_after_order_is_ignored(self):
+        self.assertEqual(self.m.find('학야리 파크골프장 조성사업', '강원특별자치도 고성군', '2023-01-01')[0], '미확인')
+
+    def test_line_escapes_html(self):
+        self.assertEqual(design_line('확실', [('A&B', 'x')]), '설계사: A&amp;B')
+        self.assertEqual(design_line('미확인', []), '설계사: 미확인')
+
+
+class SyncTest(unittest.TestCase):
+    def test_parse_row_takes_lead_company(self):
+        row = parse_row({
+            'cntrctNm': '공원 실시설계', 'cntrctCnclsDate': '2026-12-08',
+            'dminsttList': '[1^1^경기도 이천시^지방자치단체^^^]',
+            'corpList': '[1^도급업체^공동^가^x^k],[2^주계약업체^공동^나^y^k]'})
+        self.assertEqual(row, ['2026-12-08', '공원 실시설계', '경기도 이천시', '나 외 1곳'])
+
+    def test_week_starts_skips_stored_history_only(self):
+        recent, missing = week_starts(dt.date(2026, 12, 23), {'2026-12-21', '2026-11-09'})
+        self.assertEqual(recent[0], dt.date(2026, 12, 21))
+        self.assertNotIn(dt.date(2026, 11, 9), missing)
+
+
+if __name__ == '__main__':
+    unittest.main()

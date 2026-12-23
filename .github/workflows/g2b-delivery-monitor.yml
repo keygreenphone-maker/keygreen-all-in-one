@@ -115,7 +115,6 @@ jobs:
         if: steps.guard.outputs.allowed == 'true' || github.event.inputs.test_telegram == 'true'
         env:
           G2B_SERVICE_KEY: ${{ secrets.G2B_SERVICE_KEY }}
-          G2B_CONTRACT_SERVICE_KEY: ${{ secrets.G2B_CONTRACT_SERVICE_KEY }}
 
           # 서울 리전(Vercel)에서 도는 프록시를 거쳐 apis.data.go.kr을 호출한다.
           # 둘 중 하나라도 비어 있으면 스크립트가 직접 호출로 돌아간다.
