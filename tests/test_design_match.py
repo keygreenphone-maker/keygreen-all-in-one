@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
-from design_contract_sync import parse_row, week_starts
+from design_contract_sync import parse_row, request_args, week_starts
 from design_match import Matcher, design_line, same_agency
 
 ROWS = [
@@ -36,6 +36,15 @@ class MatchTest(unittest.TestCase):
     def test_design_after_order_is_ignored(self):
         self.assertEqual(self.m.find('학야리 파크골프장 조성사업', '강원특별자치도 고성군', '2023-01-01')[0], '미확인')
 
+    def test_side_contracts_are_ignored(self):
+        m = Matcher([['2026-01-01', '숙등 파크 일원 도로정비공사 실시설계용역', '부산광역시 북구', '가'],
+                     ['2026-01-01', '숙등 파크 신축공사 설계의도구현 용역', '부산광역시 북구', '나']])
+        self.assertEqual(m.find('숙등 파크 신축공사(조경)', '부산광역시 북구', '2026-12-22')[0], '미확인')
+
+    def test_parking_mentioned_in_park_design_is_kept(self):
+        m = Matcher(ROWS + [['2026-10-02', '북삼인평공원 실시설계(지하주차장, 공원) 용역', '경상북도 칠곡군', '경호']])
+        self.assertEqual(m.find('북삼 인평공원 조성사업', '경상북도 칠곡군', '2026-12-21')[1][0][0], '경호')
+
     def test_line_escapes_html(self):
         self.assertEqual(design_line('확실', [('A&B', 'x')]), '설계사: A&amp;B')
         self.assertEqual(design_line('미확인', []), '설계사: 미확인')
@@ -47,12 +56,42 @@ class SyncTest(unittest.TestCase):
             'cntrctNm': '공원 실시설계', 'cntrctCnclsDate': '2026-12-08',
             'dminsttList': '[1^1^경기도 이천시^지방자치단체^^^]',
             'corpList': '[1^도급업체^공동^가^x^k],[2^주계약업체^공동^나^y^k]'})
-        self.assertEqual(row, ['2026-12-08', '공원 실시설계', '경기도 이천시', '나 외 1곳'])
+        self.assertEqual(row, ['2026-12-08', '공원 실시설계', '경기도 이천시', '나, 가'])
+
+    def test_works_rows_keep_landscape_names_only(self):
+        item = {'cnstwkNm': '숙등 공원 조경공사', 'cntrctCnclsDate': '2026-12-08',
+                'dminsttList': '[1^1^부산광역시 북구^x^^^]', 'corpList': '[1^주계약업체^단독^가^y^k]'}
+        self.assertEqual(parse_row(item, 'works')[3], '가')
+        self.assertIsNone(parse_row({**item, 'cnstwkNm': '공원 전기공사'}, 'works'))
+
+    def test_contractor_line_prefers_landscape_contract(self):
+        base = Matcher(ROWS)
+        m = Matcher([['2026-01-01', '숙등 파크 신축 건축공사', '부산광역시 북구', '건축사'],
+                     ['2026-01-01', '숙등 파크 신축 조경공사', '부산광역시 북구', '조경사']],
+                    weights=base, prefer='조경')
+        level, hits = m.find('숙등 파크 신축공사(조경)', '부산광역시 북구', '2026-12-22')
+        self.assertEqual(hits[0][0], '조경사')
+        self.assertTrue(design_line(level, hits, '시공사').startswith('시공사'))
 
     def test_week_starts_skips_stored_history_only(self):
         recent, missing = week_starts(dt.date(2026, 12, 23), {'2026-12-21', '2026-11-09'})
         self.assertEqual(recent[0], dt.date(2026, 12, 21))
         self.assertNotIn(dt.date(2026, 11, 9), missing)
+
+
+class ProxyRequestTest(unittest.TestCase):
+    URL = 'https://apis.data.go.kr/1230000/ao/CntrctInfoService/getCntrctInfoListCnstwkPPSSrch'
+
+    def test_goes_through_proxy_when_both_secrets_are_set(self):
+        url, params, headers = request_args(self.URL, {'pageNo': '1', 'numOfRows': '999'},
+                                            {'G2B_PROXY_URL': 'https://p/api/g2b-proxy', 'PROXY_SECRET': 's'})
+        self.assertEqual(url, 'https://p/api/g2b-proxy')
+        self.assertEqual(params['op'], 'getCntrctInfoListCnstwkPPSSrch')
+        self.assertEqual(headers, {'x-proxy-key': 's'})
+
+    def test_calls_directly_without_secrets(self):
+        url, params, headers = request_args(self.URL, {'pageNo': '1'}, {'G2B_PROXY_URL': ''})
+        self.assertEqual((url, params, headers), (self.URL, {'pageNo': '1'}, {}))
 
 
 if __name__ == '__main__':

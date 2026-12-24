@@ -17,3 +17,4 @@ jobs:
         run: python -u scripts/match_check.py
 # rerun
 # rerun2
+# full-history check
