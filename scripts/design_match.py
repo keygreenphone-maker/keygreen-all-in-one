@@ -6,7 +6,7 @@ import math
 import re
 
 _NOISE = re.compile(
-    r'잔디\s*보호\s*매트|관급\s*자재|관급|사급|혁신\s*제품|실시\s*설계|기본\s*설계|기본\s*계획|설계\s*용역')
+    r'잔디\s*보호\s*매트|관급\s*자재|관급|사급|혁신\s*제품|실시\s*설계|기본\s*설계|기본\s*계획|설계\s*용역|조달\s*구매')
 _STOP = set('자재 구매 구입 설치 납품 지급 공사 사업 조성 용역 설계 실시 기본 신축 조경 건축 토목 정비 및 일원 '
             '변경 단계 구간 확장 확충 보완 부대 공원관리용'.split())
 # 어느 지역에나 있는 말. 이것만 겹치면 같은 사업으로 보지 않는다.
@@ -29,7 +29,7 @@ def _tokens(title):
     text = re.sub(r'[\[\]()<>「」\-–·,:_/~.]', ' ', text)
     out = []
     for word in text.split():
-        word = re.sub(r'(조성사업|조성공사|조성|사업|공사|용역|신축|정비)$', '', word)
+        word = re.sub(r'(조성사업|조성공사|조성|사업|공사|용역|신축|정비|일대|일원)$', '', word)
         if word and word not in _STOP and not re.fullmatch(r'\d+(차|차분|년|년도|단계|공구)?', word):
             out.append(word)
     return out
@@ -80,6 +80,9 @@ class Matcher:
 
     def find(self, title, agency, order_date):
         """('확실'|'추정'|'미확인', [(업체, 용역명)])"""
+        # 유지관리용 구매는 특정 사업이 아니라 설계·시공 계약이 없다
+        if re.search(r'관리용|유지\s*관리', title):
+            return '미확인', []
         tokens = _tokens(title)
         query = _grams(tokens)
         distinct = _grams([w for w in (_GENERIC.sub('', t) for t in tokens) if w])
@@ -92,10 +95,14 @@ class Matcher:
                 continue
             if any(w in name and w not in title for w in _SIDE):
                 continue
+            # 철거만 하는 공사는 조성 공사의 시공사가 아니다
+            if '철거' in name and '조성' not in name and '철거' not in title:
+                continue
             cover = self._weight(shared) / total
             back = self._weight(shared) / (self._weight(grams) or 1)
             # 지명·시설 고유어가 하나도 안 겹치면 후보에서 뺀다
-            if distinct and not (distinct & grams):
+            # 고유어가 없는 발주명(예: '광장일대')은 어느 계약인지 가릴 수 없다
+            if not distinct & grams:
                 continue
             # 시설 종류(파크골프장·정원 등)가 있는 발주는 설계도 같은 종류여야 한다
             if facility and not any(f in name for f in facility):

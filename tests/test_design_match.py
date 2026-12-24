@@ -45,6 +45,22 @@ class MatchTest(unittest.TestCase):
         m = Matcher(ROWS + [['2026-10-02', '북삼인평공원 실시설계(지하주차장, 공원) 용역', '경상북도 칠곡군', '경호']])
         self.assertEqual(m.find('북삼 인평공원 조성사업', '경상북도 칠곡군', '2026-12-21')[1][0][0], '경호')
 
+    def test_demolition_only_contract_is_not_the_contractor(self):
+        m = Matcher(ROWS + [['2026-01-01', '북삼인평공원 철거공사', '경상북도 칠곡군', '철거']])
+        self.assertEqual(m.find('북삼 인평공원 조성사업', '경상북도 칠곡군', '2026-12-21')[0], '미확인')
+
+    def test_demolition_and_construction_contract_is_kept(self):
+        m = Matcher(ROWS + [['2026-01-01', '일산호수공원 철거 및 녹지광장 조성공사', '경기도 고양시', '대림']])
+        self.assertNotEqual(m.find('일산호수공원 녹지광장 잔디보호매트 구매 설치', '경기도 고양시', '2026-12-14')[0], '미확인')
+
+    def test_maintenance_purchase_has_no_project(self):
+        m = Matcher(ROWS + [['2026-01-01', '기업도시 수변공원 화장실 설치 실시설계용역', '강원특별자치도 원주시', '한울']])
+        self.assertEqual(m.find('기업도시 공원관리용 잔디보호매트 구입', '강원특별자치도 원주시', '2026-12-18'), ('미확인', []))
+
+    def test_title_without_a_place_name_is_unknown(self):
+        m = Matcher(ROWS + [['2026-01-01', '의정부지 역사유적광장 일대 가을꽃 식재 공사', '서울특별시 중부공원여가센터', '정원사']])
+        self.assertEqual(m.find('광장일대 잔디보호매트 조달구매', '서울특별시 중부공원여가센터', '2026-12-18'), ('미확인', []))
+
     def test_line_escapes_html(self):
         self.assertEqual(design_line('확실', [('A&B', 'x')]), '설계사: A&amp;B')
         self.assertEqual(design_line('미확인', []), '설계사: 미확인')
