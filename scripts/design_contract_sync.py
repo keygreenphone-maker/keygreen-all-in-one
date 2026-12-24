@@ -60,10 +60,22 @@ def week_starts(today, stored, weeks=HISTORY_WEEKS):
     return every[:REFRESH_WEEKS], [w for w in every[REFRESH_WEEKS:] if w.isoformat() not in stored]
 
 
+def request_args(url, params, env):
+    """프록시 설정이 둘 다 있으면 서울 프록시를 거친다. (주소, 파라미터, 헤더)를 돌려준다."""
+    proxy, secret = env.get('G2B_PROXY_URL'), env.get('PROXY_SECRET')
+    if not (proxy and secret):
+        return url, params, {}
+    return proxy, {**params, 'op': url.rsplit('/', 1)[1]}, {'x-proxy-key': secret}
+
+
 def _get(url, params):
     for attempt in range(8):
         try:
-            body = requests.get(url, params=params, timeout=(10, 40)).json()['response']
+            target, query, headers = request_args(url, params, os.environ)
+            response = requests.get(target, params=query, headers=headers, timeout=(10, 40))
+            if not response.ok:
+                print('  HTTP', response.status_code, flush=True)
+            body = response.json()['response']
             if body['header']['resultCode'] != '00':
                 raise RuntimeError('resultCode ' + body['header']['resultCode'])
             return body['body']
@@ -75,12 +87,14 @@ def _get(url, params):
 
 def fetch_week(start, key, kind='design'):
     spec = KINDS[kind]
+    # 프록시(Vercel)는 응답 크기에 한도가 있어 한 번에 받는 건수를 줄인다
+    size = '500' if os.environ.get('G2B_PROXY_URL') and os.environ.get('PROXY_SECRET') else '999'
     rows, seen, page = [], 0, 1
     while True:
         body = _get(spec['url'], {'serviceKey': key, 'type': 'json', 'inqryDiv': '1', **spec['filter'],
                      'inqryBgnDate': start.strftime('%Y%m%d'),
                      'inqryEndDate': (start + dt.timedelta(days=6)).strftime('%Y%m%d'),
-                     'pageNo': str(page), 'numOfRows': '999'})
+                     'pageNo': str(page), 'numOfRows': size})
         items = body.get('items') or []
         if isinstance(items, dict):
             items = items.get('item', [])

@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
-from design_contract_sync import parse_row, week_starts
+from design_contract_sync import parse_row, request_args, week_starts
 from design_match import Matcher, design_line, same_agency
 
 ROWS = [
@@ -77,6 +77,21 @@ class SyncTest(unittest.TestCase):
         recent, missing = week_starts(dt.date(2026, 12, 23), {'2026-12-21', '2026-11-09'})
         self.assertEqual(recent[0], dt.date(2026, 12, 21))
         self.assertNotIn(dt.date(2026, 11, 9), missing)
+
+
+class ProxyRequestTest(unittest.TestCase):
+    URL = 'https://apis.data.go.kr/1230000/ao/CntrctInfoService/getCntrctInfoListCnstwkPPSSrch'
+
+    def test_goes_through_proxy_when_both_secrets_are_set(self):
+        url, params, headers = request_args(self.URL, {'pageNo': '1', 'numOfRows': '999'},
+                                            {'G2B_PROXY_URL': 'https://p/api/g2b-proxy', 'PROXY_SECRET': 's'})
+        self.assertEqual(url, 'https://p/api/g2b-proxy')
+        self.assertEqual(params['op'], 'getCntrctInfoListCnstwkPPSSrch')
+        self.assertEqual(headers, {'x-proxy-key': 's'})
+
+    def test_calls_directly_without_secrets(self):
+        url, params, headers = request_args(self.URL, {'pageNo': '1'}, {'G2B_PROXY_URL': ''})
+        self.assertEqual((url, params, headers), (self.URL, {'pageNo': '1'}, {}))
 
 
 if __name__ == '__main__':

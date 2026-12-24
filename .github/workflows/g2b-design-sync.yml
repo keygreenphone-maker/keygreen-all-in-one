@@ -24,9 +24,13 @@ jobs:
       - env:
           G2B_CONTRACT_SERVICE_KEY: ${{ secrets.G2B_CONTRACT_SERVICE_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          G2B_PROXY_URL: ${{ secrets.G2B_PROXY_URL }}
+          PROXY_SECRET: ${{ secrets.PROXY_SECRET }}
         run: python -u scripts/design_contract_sync.py --minutes 30
       - if: always()
         env:
           G2B_CONTRACT_SERVICE_KEY: ${{ secrets.G2B_CONTRACT_SERVICE_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          G2B_PROXY_URL: ${{ secrets.G2B_PROXY_URL }}
+          PROXY_SECRET: ${{ secrets.PROXY_SECRET }}
         run: python -u scripts/design_contract_sync.py --kind works --minutes 120
