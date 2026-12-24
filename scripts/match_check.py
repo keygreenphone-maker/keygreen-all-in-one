@@ -10,8 +10,13 @@ orders = {}
 for d in sorted(docs, key=lambda x: (str(x.get('cntrctDlvrReqDate') or ''), str(x.get('notifiedAt') or '')), reverse=True):
     orders.setdefault(d.get('cntrctDlvrReqNo'), d)
 items = list(orders.values())[:20]
-lookup = m.build_design_lookup(db, items)
+from design_contract_sync import load_contracts
+from design_match import Matcher, same_agency
+design = Matcher(load_contracts(db))
+agencies = {i.get('dminsttNm') or '' for i in items}
+works = Matcher(load_contracts(db, 'works', lambda r: any(same_agency(a, r[2]) for a in agencies)), weights=design, prefer='조경')
 for i, it in enumerate(items, 1):
     print(f"CHECK|{i}|{m._fmt_date(it.get('cntrctDlvrReqDate'))}|{it.get('cntrctDlvrReqNm')}|{it.get('dminsttNm')}")
-    for line in lookup(it).strip().split('\n'):
-        print('CHECK|   ' + line)
+    for label, matcher in (('설계', design), ('시공', works)):
+        level, hits = matcher.find(it.get('cntrctDlvrReqNm') or '', it.get('dminsttNm') or '', m._fmt_date(it.get('cntrctDlvrReqDate')))
+        print(f'CHECK|   {label}|{level}|{hits}')
