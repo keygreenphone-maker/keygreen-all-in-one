@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>K마크 서류 생성기</title>
+<style>
+:root{--bg:#f6f7f5;--card:#fff;--ink:#1d2a22;--mut:#6b7a70;--line:#dfe5e0;--acc:#1f7a4d;--acc2:#e8f3ec;--warn:#b45309;--warnbg:#fff4e0;--err:#b91c1c;--errbg:#fdecec}
+@media(prefers-color-scheme:dark){:root{--bg:#141a16;--card:#1c241f;--ink:#e6eee8;--mut:#93a39a;--line:#2d3a32;--acc:#4cc38a;--acc2:#1f3328;--warn:#f0b35a;--warnbg:#33290f;--err:#f08080;--errbg:#3a1c1c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:20px 16px 80px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
+.card h2{font-size:16px;margin:0 0 4px}
+.card .hint{color:var(--mut);font-size:13px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+label.f{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}
+input[type=number],input[type=text],select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:6px 8px;width:100%}
+textarea{min-height:110px;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center;white-space:nowrap}
+th{color:var(--mut);font-weight:600;font-size:12px}
+td.l,th.l{text-align:left}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;background:var(--bg);user-select:none}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.chip.hol{border-style:dashed}
+.mrow{display:grid;grid-template-columns:48px 1fr;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.msg{border-radius:8px;padding:8px 12px;margin:6px 0;font-size:13px}
+.msg.w{background:var(--warnbg);color:var(--warn)}
+.msg.e{background:var(--errbg);color:var(--err)}
+.msg.i{background:var(--acc2);color:var(--acc)}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 14px;border-radius:8px;cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;padding:11px 22px;font-size:16px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.tpl{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tag{font-size:12px;padding:3px 9px;border-radius:6px;background:var(--bg);border:1px solid var(--line);color:var(--mut)}
+.tag.ok{background:var(--acc2);color:var(--acc);border-color:var(--acc)}
+.scroll{overflow-x:auto}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:16px;text-align:center;color:var(--mut);cursor:pointer}
+.drop.over{border-color:var(--acc);background:var(--acc2)}
+.row2{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.small{font-size:12px;color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>K마크 서류 생성기</h1>
+<p class="sub">설정 → 템플릿 올리기 → 생성. 달력 한 장을 만들고, 원부자재·수입검사·중간검사·최종검사·배합일지·공정관리기록부 12개월분에 자동 반영합니다. 파일은 브라우저 안에서만 처리됩니다.</p>
+
+<div class="card">
+  <h2>1. 기본 설정</h2>
+  <p class="hint">회계연도는 9월 시작입니다. 2026을 넣으면 2026.09 ~ 2027.08 서류가 만들어집니다.</p>
+  <div class="grid">
+    <label class="f">시작 연도(9월 기준)<input type="number" id="fy" value="2026" min="2024" max="2040"></label>
+    <label class="f">첫 주 근무조<select id="shift0"><option value="0">주 → 주 → 야 → 야</option><option value="1">야 → 야 → 주 → 주</option></select></label>
+    <label class="f">교대당 가동시간(h)<input type="number" id="hours" value="12" step="0.5"></label>
+    <label class="f">가동효율 하한<input type="number" id="effLo" value="0.95" step="0.01"></label>
+    <label class="f">가동효율 상한<input type="number" id="effHi" value="0.99" step="0.01"></label>
+    <label class="f">공정관리기록부 측정값<select id="fixVals"><option value="1">값으로 고정(권장)</option><option value="0">난수 수식 유지</option></select></label>
+  </div>
+</div>
+
+<div class="card">
+  <h2>2. 생산 주(週) 선택</h2>
+  <p class="hint">월 3주씩, 월·금이 같은 달에 속하는 주만 후보입니다. 휴일이 낀 주는 점선입니다. 눌러서 켜고 끄세요(월마다 3개 필요).</p>
+  <label class="f" style="max-width:560px">휴일(YYYY-MM-DD 이름, 한 줄에 하나) — 법정 휴일 후보이니 회사 휴무와 맞는지 확인하세요<textarea id="hol"></textarea></label>
+  <div id="weeks" style="margin-top:12px"></div>
+</div>
+
+<div class="card">
+  <h2>3. 모델 구성 · CT</h2>
+  <p class="hint">모델 비율(%)을 넣고 “주차에 배정”을 누르면 36주에 고르게 흩어집니다. CT는 초/EA(KPMD는 초/세트). 계절은 월요일 기준: 12~2월 겨울, 6~8월 여름, 그 외 봄·가을.</p>
+  <div class="scroll"><table id="ctTable"></table></div>
+  <div class="row2" style="margin-top:10px"><button id="applyMix">주차에 배정</button><span class="small">배정 후 아래 표에서 주차별로 직접 바꿀 수도 있습니다.</span></div>
+</div>
+
+<div class="card">
+  <h2>4. 원료 입고 · 기초재고</h2>
+  <p class="hint">입고는 해당 월 마지막 생산주에 기록되고 날짜는 그 달의 마지막 근무일입니다. 1회 입고량은 템플릿에 고정입니다(EVA 24,000 / HDPE 12,000 / M/B 2,000 kg).</p>
+  <div class="grid" style="max-width:560px">
+    <label class="f">기초재고 EVA (kg)<input type="number" id="oEVA" value="20000"></label>
+    <label class="f">기초재고 HDPE (kg)<input type="number" id="oHDPE" value="30000"></label>
+    <label class="f">기초재고 M/B (kg)<input type="number" id="oMB" value="2500"></label>
+  </div>
+  <div class="small" style="margin:6px 0">※ 기초재고는 임의 기본값입니다. 전년도 8월 말 실재고로 바꿔 넣으세요.</div>
+  <div class="row2" style="margin:8px 0"><button id="autoRc">자동 배치</button><span class="small">재고가 다음 달 사용량보다 모자라면 월말 입고를 잡습니다.</span></div>
+  <div class="scroll"><table id="rcTable"></table></div>
+</div>
+
+<div class="card">
+  <h2>5. 템플릿 파일</h2>
+  <p class="hint">올해 “완” 파일들을 한 번만 올리면 이 브라우저에 저장됩니다. 파일명으로 자동 분류합니다(달력, 원부자재, 수입검사, 중간검사, 최종검사, 배합, 공정관리기록부, 제품출하관리대장, 입출금현황). 출하관리대장은 ‘제품출하관리대장’ 파일과 ‘입출금현황(또는 매출현황)’ 파일을 둘 다 올리면 만들어집니다.</p>
+  <div class="drop" id="drop">여기에 xlsx 파일들을 끌어다 놓거나 클릭해서 선택<input type="file" id="files" multiple accept=".xlsx" hidden></div>
+  <div class="tpl" id="tpl"></div>
+  <div id="shipInfo" class="small" style="margin-top:8px"></div>
+</div>
+
+<div class="card">
+  <h2>6. 점검 및 생성</h2>
+  <div id="msgs"></div>
+  <div class="row2" style="margin-top:12px"><button class="p" id="go">서류 생성 (ZIP 다운로드)</button><span id="status" class="small"></span></div>
+</div>
+
+<div class="card">
+  <h2>달력 미리보기</h2>
+  <div class="scroll"><table id="prev"></table></div>
+</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+"use strict";
+/* ============ 상수 ============ */
+const MODELS={M:'KGM500',A:'S-A',P:'S-P',B:'S-B',E:'S-E',K:'KPMD'};
+const MKEYS=Object.keys(MODELS);
+const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const RCQTY={EVA:24000,HDPE:12000,MB:2000};
+const SLOTS=[
+ {k:'cal',name:'달력',test:/달력/},
+ {k:'led',name:'원부자재입출고대장',test:/원부자재/},
+ {k:'imp',name:'수입검사성적서',test:/수입검사/},
+ {k:'mid',name:'중간검사성적서',test:/중간검사/},
+ {k:'fin',name:'최종검사성적서',test:/최종검사/},
+ {k:'mix',name:'배합공정관리일지',test:/배합/},
+ {k:'prc',name:'공정관리기록부',test:/공정관리기록부/},
+ {k:'shp',name:'제품출하관리대장',test:/제품출하/},
+ {k:'pay',name:'입출금현황',test:/입출금|매출현황/},
+];
+const FIXED_HOL=['01-01','03-01','05-05','06-06','08-15','10-03','10-09','12-25'];
+const HOL_2026=`2026-09-24 추석연휴
+2026-09-25 추석
+2026-09-26 추석연휴
+2026-10-03 개천절
+2026-10-05 개천절 대체공휴일
+2026-10-09 한글날
+2026-12-25 성탄절
+2027-01-01 신정
+2027-02-05 설연휴
+2027-02-06 설날
+2027-02-07 설연휴
+2027-02-08 설날 대체공휴일
+2027-03-01 삼일절
+2027-05-05 어린이날
+2027-05-13 부처님오신날
+2027-06-07 현충일 대체공휴일
+2027-08-16 광복절 대체공휴일`;
+
+/* ============ 상태 ============ */
+const S={
+  weekOver:{}, rowModels:[], rcManual:false, rc:{EVA:Array(12).fill(false),HDPE:Array(12).fill(false),MB:Array(12).fill(false)},
+  ct:{M:[60,62,65],A:[60,62,65],P:[60,62,65],B:[60,62,65],E:[60,62,65],K:[130,130,130]},
+  mix:{M:100,A:0,P:0,B:0,E:0,K:0}, tpl:{}
+};
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+
+/* ============ 날짜 ============ */
+const U=(y,m,d)=>new Date(Date.UTC(y,m-1,d));
+const dim=(y,m)=>new Date(Date.UTC(y,m,0)).getUTCDate();
+const dow=(y,m,d)=>U(y,m,d).getUTCDay();
+const kd=(y,m,d)=>y+'-'+pad(m)+'-'+pad(d);
+function addDays(y,m,d,n){const t=new Date(Date.UTC(y,m-1,d+n));return [t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()]}
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ============ 휴일 ============ */
+function defaultHolText(fy){
+  if(fy===2026)return HOL_2026;
+  const out=[];
+  for(const y of [fy,fy+1])for(const md of FIXED_HOL){const m=+md.slice(0,2);if((y===fy&&m>=9)||(y===fy+1&&m<=8))out.push(y+'-'+md+' 법정공휴일');}
+  out.push('# 설날·추석·부처님오신날·대체공휴일은 직접 추가하세요');
+  return out.join('\n');
+}
+function holSet(){const s=new Set();for(const ln of $('hol').value.split('\n')){const m=/^\s*(\d{4})-(\d{2})-(\d{2})/.exec(ln);if(m)s.add(m[1]+'-'+m[2]+'-'+m[3]);}return s}
+
+/* ============ 주 후보/선택 ============ */
+function computeWeeks(){
+  const fy=+$('fy').value, hs=holSet(), months=[];
+  for(let i=0;i<12;i++){
+    const m=((8+i)%12)+1, y=m>=9?fy:fy+1, cands=[];
+    for(let d=1;d<=dim(y,m);d++){
+      if(dow(y,m,d)!==1||d+4>dim(y,m))continue;
+      let hol=0;const hd=[];
+      for(let k=0;k<5;k++){if(hs.has(kd(y,m,d+k))){hol++;hd.push(d+k);}}
+      cands.push({y,m,mon:d,fri:d+4,hol,key:kd(y,m,d)});
+    }
+    const clean=cands.filter(c=>c.hol===0);
+    let def=clean.slice(0,3);
+    if(def.length<3){
+      const rest=cands.filter(c=>c.hol>0).sort((a,b)=>a.hol-b.hol||a.mon-b.mon);
+      def=def.concat(rest.slice(0,3-def.length));
+    }
+    const defKeys=new Set(def.map(c=>c.key));
+    cands.forEach(c=>{c.def=defKeys.has(c.key);c.sel=(c.key in S.weekOver)?S.weekOver[c.key]:c.def;});
+    months.push({y,m,cands});
+  }
+  return months;
+}
+function selectedRows(months){
+  const rows=[];
+  months.forEach((mo,mi)=>mo.cands.filter(c=>c.sel).forEach(c=>rows.push({...c,mi})));
+  return rows;
+}
+
+/* ============ 모델 배정 ============ */
+function applyMix(){
+  const tot=MKEYS.reduce((a,k)=>a+(+S.mix[k]||0),0)||1, n=36, got={}, seq=[];
+  MKEYS.forEach(k=>got[k]=0);
+  for(let r=0;r<n;r++){
+    let best=null,bv=-1e9;
+    for(const k of MKEYS){const share=(+S.mix[k]||0)/tot; if(!share)continue; const v=share*(r+1)-got[k]; if(v>bv){bv=v;best=k;}}
+    got[best]++;seq.push(best);
+  }
+  S.rowModels=seq;
+}
+function season(m){return (m===12||m<=2)?0:(m>=6&&m<=8)?2:1}
+
+/* ============ 계획 만들기 ============ */
+function buildPlan(){
+  const fy=+$('fy').value, months=computeWeeks(), sel=selectedRows(months), hs=holSet();
+  const warns=[],errs=[];
+  months.forEach(mo=>{const n=mo.cands.filter(c=>c.sel).length; if(n!==3)errs.push(mo.m+'월: 선택된 주가 '+n+'개입니다(3개 필요).');});
+  if(sel.length!==36)errs.push('선택된 주가 총 '+sel.length+'개입니다. 36개여야 합니다.');
+  const hours=+$('hours').value||12, lo=+$('effLo').value||.95, hi=+$('effHi').value||.99, rnd=mulberry(fy*7919+13);
+  const ph=+$('shift0').value;
+  while(S.rowModels.length<36)S.rowModels.push('M');
+  const rows=sel.map((w,i)=>{
+    const model=S.rowModels[i]||'M';
+    const shift=((Math.floor(i/2)+ph)%2===0)?'주':'야';
+    const L=5-w.hol;
+    const ct=S.ct[model][season(w.m)];
+    const cap=hours*3600/ct;
+    const prod=[];
+    for(let d=0;d<5;d++){
+      const [yy,mm,dd]=addDays(w.y,w.m,w.mon,d);
+      const isHol=hs.has(kd(yy,mm,dd));
+      for(let s=0;s<2;s++)prod.push(isHol?null:Math.round(cap*(lo+(hi-lo)*rnd())));
+    }
+    if(w.hol>0)warns.push(`${w.m}월 ${w.mon}일 주: 휴일 ${w.hol}일 포함(근무 ${L}일). 휴일 날짜의 생산량은 비워 둡니다.`);
+    return {i,row:5+i,y:w.y,m:w.m,mon:w.mon,fri:w.fri,mi:w.mi,model,shift,L,prod,total:prod.reduce((a,b)=>a+(b||0),0)};
+  });
+  // 월 첫 주 / 이전 주와의 간격
+  rows.forEach((r,i)=>{const p=rows[i-1]; r.first=!p||p.mi!==r.mi; if(!r.first)r.gap=Math.round((U(r.y,r.m,r.mon)-U(p.y,p.m,p.mon))/864e5);});
+  // 입고 (월 단위)
+  const use=Array.from({length:12},()=>({EVA:0,HDPE:0,MB:0}));
+  rows.forEach(r=>{const u=use[r.mi]; u.MB+=370; if(r.model==='K')u.HDPE+=5000; else u.EVA+=5000;});
+  const open={EVA:+$('oEVA').value||0,HDPE:+$('oHDPE').value||0,MB:+$('oMB').value||0};
+  if(!S.rcManual){
+    for(const mat of ['EVA','HDPE','MB']){
+      let st=open[mat];
+      for(let i=0;i<12;i++){
+        st-=use[i][mat]; S.rc[mat][i]=false;
+        const nxt=i<11?use[i+1][mat]:0;
+        if(i<11&&st<nxt){S.rc[mat][i]=true;st+=RCQTY[mat];}
+      }
+    }
+  }
+  const rcRows={EVA:[],HDPE:[],MB:[]}, rcDates={};
+  for(const mat of ['EVA','HDPE','MB'])for(let i=0;i<12;i++){
+    if(!S.rc[mat][i])continue;
+    const mr=rows.filter(r=>r.mi===i); if(!mr.length)continue;
+    const last=mr[mr.length-1], mo=months[i];
+    let d=dim(mo.y,mo.m);
+    while(d>1&&(dow(mo.y,mo.m,d)===0||dow(mo.y,mo.m,d)===6||hs.has(kd(mo.y,mo.m,d))))d--;
+    rcRows[mat].push(last.row); (rcDates[last.row]=rcDates[last.row]||{})[mat]=mo.y+'.'+pad(mo.m)+'.'+pad(d);
+  }
+  // 재고 시뮬레이션
+  const stock={...open};
+  rows.forEach(r=>{
+    for(const mat of ['EVA','HDPE','MB']){ if(rcDates[r.row]&&rcDates[r.row][mat])stock[mat]+=RCQTY[mat]; }
+    stock.MB-=370; if(r.model==='K')stock.HDPE-=5000; else stock.EVA-=5000;
+    for(const mat of ['EVA','HDPE','MB'])if(stock[mat]<0&&!r.neg?.[mat]){(r.neg=r.neg||{})[mat]=1;warns.push(`${r.m}월 ${r.mon}일 주에서 ${mat} 재고가 부족합니다(${stock[mat].toLocaleString()}kg).`);}
+  });
+  return {fy,months,rows,rcRows,rcDates,warns,errs,open,endStock:stock};
+}
+
+/* ============ XML 도우미 ============ */
+const colNum=c=>{let n=0;for(const ch of c)n=n*26+ch.charCodeAt(0)-64;return n};
+const splitRef=r=>{const m=/^([A-Z]+)(\d+)$/.exec(r);return [m[1],+m[2]]};
+function getRow(doc,r){
+  const sd=doc.getElementsByTagNameNS(NS,'sheetData')[0];
+  for(const row of Array.from(sd.children)){const rr=+row.getAttribute('r');if(rr===r){row.removeAttribute('spans');return row;}
+    if(rr>r){const nr=doc.createElementNS(NS,'row');nr.setAttribute('r',r);sd.insertBefore(nr,row);return nr;}}
+  const nr=doc.createElementNS(NS,'row');nr.setAttribute('r',r);sd.appendChild(nr);return nr;
+}
+function getCell(doc,ref){
+  const [c,r]=splitRef(ref),row=getRow(doc,r),cn=colNum(c);
+  for(const cell of Array.from(row.children)){
+    const cc=colNum(splitRef(cell.getAttribute('r'))[0]);
+    if(cc===cn)return cell;
+    if(cc>cn){const nc=doc.createElementNS(NS,'c');nc.setAttribute('r',ref);row.insertBefore(nc,cell);return nc;}
+  }
+  const nc=doc.createElementNS(NS,'c');nc.setAttribute('r',ref);row.appendChild(nc);return nc;
+}
+function clr(cell){while(cell.firstChild)cell.removeChild(cell.firstChild);cell.removeAttribute('t');}
+const X={
+  clear:(d,ref)=>{clr(getCell(d,ref));},
+  num:(d,ref,v)=>{const c=getCell(d,ref);clr(c);const e=d.createElementNS(NS,'v');e.textContent=String(v);c.appendChild(e);},
+  str:(d,ref,v)=>{const c=getCell(d,ref);clr(c);c.setAttribute('t','inlineStr');const is=d.createElementNS(NS,'is'),t=d.createElementNS(NS,'t');t.setAttribute('xml:space','preserve');t.textContent=v;is.appendChild(t);c.appendChild(is);},
+  f:(d,ref,f)=>{const c=getCell(d,ref);clr(c);const e=d.createElementNS(NS,'f');e.textContent=f;c.appendChild(e);}
+};
+
+/* ============ 달력 시트 쓰기 ============ */
+const MODEL_F=r=>`IF(H${r}="K","KPMD",IF(H${r}="A","S-A",IF(H${r}="P","S-P",IF(H${r}="B","S-B",IF(H${r}="E","S-E",IF(H${r}="F","S-F",IF(H${r}="M","KGM500-","")))))))`;
+const PCOLS=['T','U','V','W','X','Y','Z','AA','AB','AC'];
+function writeCalendar(doc,plan){
+  X.num(doc,'A2',plan.fy);
+  X.clear(doc,'C2'); // 템플릿에 남아 있던 #REF! 제거
+  for(const p of plan.rows){
+    const r=p.row, yref=p.m>=9?'$A$2':'$B$2';
+    X.str(doc,'B'+r,pad(p.m));
+    if(p.first)X.num(doc,'C'+r,p.mon); else X.f(doc,'C'+r,`C${r-1}+${p.gap}`);
+    X.f(doc,'D'+r,`C${r}+1`);X.f(doc,'E'+r,`D${r}+1`);X.f(doc,'F'+r,`E${r}+1`);X.f(doc,'G'+r,`F${r}+1`);
+    X.str(doc,'H'+r,p.model);
+    X.f(doc,'I'+r,`${yref}&"."&TEXT(B${r},"00")&"."&TEXT(G${r},"00")`);
+    X.f(doc,'J'+r,`${MODEL_F(r)}&RIGHT(${yref},2)&TEXT(B${r},"00")&TEXT(C${r},"00")&"-"&TEXT(G${r},"00")`);
+    X.f(doc,'K'+r,`TEXT(B${r},"00")&"."&TEXT(C${r},"00")&"-"&TEXT(G${r},"00")`);
+    X.num(doc,'L'+r,p.L);
+    X.str(doc,'M'+r,p.shift);
+    const rc=plan.rcDates[r]||{};
+    X.clear(doc,'N'+r);X.clear(doc,'O'+r);X.clear(doc,'P'+r);
+    if(rc.MB)X.str(doc,'N'+r,rc.MB);
+    if(rc.EVA)X.str(doc,'O'+r,rc.EVA);
+    if(rc.HDPE)X.str(doc,'P'+r,rc.HDPE);
+    X.f(doc,'Q'+r,`37*2*L${r}`);
+    X.f(doc,'R'+r,`IF(H${r}="K","","5000")`);
+    X.f(doc,'S'+r,`IF(H${r}="K","5000","")`);
+    p.prod.forEach((v,k)=>{if(v==null)X.clear(doc,PCOLS[k]+r);else X.num(doc,PCOLS[k]+r,v);});
+    X.f(doc,'AD'+r,`SUM(T${r}:AC${r})`);
+  }
+}
+
+/* ============ xlsx 패키지 도우미 ============ */
+const P=new DOMParser(), SER=new XMLSerializer();
+const parse=s=>P.parseFromString(s,'application/xml');
+async function sheetMap(zip){
+  const wb=parse(await zip.file('xl/workbook.xml').async('string'));
+  const rels=parse(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
+  const rmap={};for(const r of Array.from(rels.getElementsByTagName('Relationship')))rmap[r.getAttribute('Id')]=r.getAttribute('Target');
+  const out=[];
+  for(const s of Array.from(wb.getElementsByTagNameNS(NS,'sheet'))){
+    let t=rmap[s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')]||'';
+    t=t.replace(/^\//,'');if(!t.startsWith('xl/'))t='xl/'+t;
+    out.push({name:s.getAttribute('name'),path:t,el:s});
+  }
+  return {wb,sheets:out};
+}
+async function editSheet(zip,sm,name,fn){
+  const s=sm.sheets.find(x=>x.name===name); if(!s)throw new Error('시트 없음: '+name);
+  const doc=parse(await zip.file(s.path).async('string'));
+  fn(doc);
+  zip.file(s.path,SER.serializeToString(doc));
+}
+async function finalize(zip,sm){
+  // 열 때 전체 재계산, calcChain 제거
+  let cp=sm.wb.getElementsByTagNameNS(NS,'calcPr')[0];
+  if(!cp){cp=sm.wb.createElementNS(NS,'calcPr');const dn=sm.wb.getElementsByTagNameNS(NS,'definedNames')[0]||sm.wb.getElementsByTagNameNS(NS,'sheets')[0];dn.parentNode.insertBefore(cp,dn.nextSibling);}
+  cp.setAttribute('fullCalcOnLoad','1');
+  const bv=sm.wb.getElementsByTagNameNS(NS,'workbookView')[0];if(bv){bv.setAttribute('activeTab','0');bv.removeAttribute('firstSheet');}
+  zip.file('xl/workbook.xml',SER.serializeToString(sm.wb));
+  if(zip.file('xl/calcChain.xml')){
+    zip.remove('xl/calcChain.xml');
+    const ct=parse(await zip.file('[Content_Types].xml').async('string'));
+    for(const o of Array.from(ct.getElementsByTagName('Override')))if((o.getAttribute('PartName')||'').endsWith('calcChain.xml'))o.parentNode.removeChild(o);
+    zip.file('[Content_Types].xml',SER.serializeToString(ct));
+    const rl=parse(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
+    for(const o of Array.from(rl.getElementsByTagName('Relationship')))if((o.getAttribute('Target')||'').endsWith('calcChain.xml'))o.parentNode.removeChild(o);
+    zip.file('xl/_rels/workbook.xml.rels',SER.serializeToString(rl));
+  }
+  return zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
+}
+function calSheetName(sm){
+  const n=sm.sheets.map(s=>s.name);
+  return n.includes('달력')?'달력':n.includes('고정')?'고정':n.find(x=>/\(고정\)/.test(x));
+}
+
+/* ============ 서류별 생성 ============ */
+async function genCalendarFile(buf,plan){
+  const zip=await JSZip.loadAsync(buf), sm=await sheetMap(zip), nm=calSheetName(sm);
+  await editSheet(zip,sm,nm,d=>writeCalendar(d,plan));
+  if(nm!=='달력'&&nm!=='고정'){
+    sm.sheets.forEach(s=>{if(s.name===nm)s.el.setAttribute('name',(plan.fy+1)+'(고정)');else s.el.setAttribute('state','hidden');});
+  }
+  return finalize(zip,sm);
+}
+async function genLedger(buf,plan){
+  const zip=await JSZip.loadAsync(buf), sm=await sheetMap(zip);
+  await editSheet(zip,sm,calSheetName(sm),d=>writeCalendar(d,plan));
+  await editSheet(zip,sm,'09-1',d=>{X.num(d,'C12',plan.open.EVA);X.num(d,'E12',plan.open.HDPE);X.num(d,'I12',plan.open.MB);});
+  return finalize(zip,sm);
+}
+async function genImport(buf,plan,warn){
+  const zip=await JSZip.loadAsync(buf), sm=await sheetMap(zip);
+  await editSheet(zip,sm,'달력',d=>writeCalendar(d,plan));
+  const spec=[['EVA','O',plan.rcRows.EVA],['HDPE','P',plan.rcRows.HDPE],['MB','N',plan.rcRows.MB]];
+  for(const [pre,col,rowsList] of spec){
+    const mine=sm.sheets.filter(s=>new RegExp('^'+pre+'\\d+$').test(s.name)).sort((a,b)=>a.name.localeCompare(b.name));
+    if(rowsList.length>mine.length)warn.push(`수입검사성적서: ${pre} 입고 ${rowsList.length}회인데 템플릿 시트는 ${mine.length}개입니다. 시트를 복사해 추가해야 합니다.`);
+    for(let k=0;k<mine.length;k++){
+      if(k<rowsList.length){
+        await editSheet(zip,sm,mine[k].name,d=>X.f(d,'B4',`달력!${col}${rowsList[k]}`));
+        mine[k].el.removeAttribute('state');
+      }else mine[k].el.setAttribute('state','hidden');
+    }
+  }
+  return finalize(zip,sm);
+}
+async function genCalOnly(buf,plan){ // 중간·최종·배합
+  const zip=await JSZip.loadAsync(buf), sm=await sheetMap(zip);
+  await editSheet(zip,sm,calSheetName(sm),d=>writeCalendar(d,plan));
+  return finalize(zip,sm);
+}
+async function genProcess(buf,plan,mi){
+  const zip=await JSZip.loadAsync(buf), sm=await sheetMap(zip);
+  const fix=$('fixVals').value==='1';
+  await editSheet(zip,sm,'달력',d=>writeCalendar(d,plan));
+  const r0=5+3*mi;
+  await editSheet(zip,sm,'입력창',d=>{
+    X.f(d,'A2','달력!A2');
+    for(let k=0;k<3;k++){
+      const rr=2+k, src=r0+k;
+      for(const c of ['B','C','D','E','F','G','H'])X.f(d,c+rr,`달력!${c}${src}`);
+      PCOLS.forEach((pc,j)=>X.f(d,String.fromCharCode(73+j)+rr,`달력!${pc}${src}`));
+      X.f(d,'S'+rr,`달력!AD${src}`);
+    }
+  });
+  if(fix){
+    const wk=plan.rows.filter(r=>r.mi===mi), rng=mulberry(plan.fy*131+mi*17+5);
+    for(let k=1;k<=15;k++){
+      const w=wk[Math.floor((k-1)/5)]; if(!w)continue;
+      await editSheet(zip,sm,pad(k),d=>fixRandom(d,MODELS[w.model],rng));
+    }
+  }
+  return finalize(zip,sm);
+}
+
+
+/* ============ 측정값 고정 ============ */
+function evalRand(ftext,model,rng){
+  let s=ftext.replace(/(?<![A-Z0-9$])\$?D\$?27(?![0-9])/g,JSON.stringify(model));
+  const probe=s.replace(/"[^"]*"/g,'""');
+  const ids=probe.match(/[A-Za-z_][A-Za-z0-9_]*/g)||[];
+  if(ids.some(x=>!['IF','AND','OR','RANDBETWEEN','TRUE','FALSE'].includes(x)))return undefined;
+  const parts=s.split(/("[^"]*")/);
+  s=parts.map((t,i)=>i%2?t:t.replace(/<>/g,'!==').replace(/(?<![<>!=])=(?!=)/g,'===').replace(/&/g,'+').replace(/\bTRUE\b/g,'true').replace(/\bFALSE\b/g,'false')).join('');
+  try{
+    const f=new Function('IF','AND','OR','RANDBETWEEN','return '+s);
+    return f((c,a,b)=>c?a:(b===undefined?false:b),(...a)=>a.every(Boolean),(...a)=>a.some(Boolean),(a,b)=>a+Math.floor(rng()*(b-a+1)));
+  }catch(e){return undefined}
+}
+function fixRandom(doc,model,rng){
+  const NSM=NS; let n=0;
+  for(const c of Array.from(doc.getElementsByTagNameNS(NSM,'c'))){
+    const f=c.getElementsByTagNameNS(NSM,'f')[0];
+    if(!f||!/RANDBETWEEN/.test(f.textContent||''))continue;
+    const v=evalRand(f.textContent,model,rng);
+    const ref=c.getAttribute('r');
+    if(typeof v==='number'&&isFinite(v)){X.num(doc,ref,v);n++;}
+    else if(typeof v==='string'){X.str(doc,ref,v);n++;}
+  }
+  return n;
+}
+
+/* ============ xlsx 값 읽기(캐시값) ============ */
+async function readSheets(buf,pred){
+  const zip=await JSZip.loadAsync(buf), sm=await sheetMap(zip), out={};
+  let ss=[];
+  if(zip.file('xl/sharedStrings.xml')){
+    const d=parse(await zip.file('xl/sharedStrings.xml').async('string'));
+    ss=Array.from(d.getElementsByTagNameNS(NS,'si')).map(si=>Array.from(si.getElementsByTagNameNS(NS,'t')).map(t=>t.textContent).join(''));
+  }
+  for(const sh of sm.sheets){
+    if(!pred(sh.name))continue;
+    const d=parse(await zip.file(sh.path).async('string')), rows=[];
+    for(const row of Array.from(d.getElementsByTagNameNS(NS,'row'))){
+      const arr=[];
+      for(const c of Array.from(row.children)){
+        const ci=colNum(splitRef(c.getAttribute('r'))[0])-1, t=c.getAttribute('t');
+        const ve=c.getElementsByTagNameNS(NS,'v')[0];
+        let val=null;
+        if(t==='inlineStr')val=Array.from(c.getElementsByTagNameNS(NS,'t')).map(x=>x.textContent).join('');
+        else if(ve){const raw=ve.textContent; val=t==='s'?ss[+raw]:(t==='str'||t==='e'||t==='b')?raw:Number(raw);}
+        arr[ci]=val;
+      }
+      rows[+row.getAttribute('r')-1]=arr;
+    }
+    out[sh.name]=rows;
+  }
+  return out;
+}
+
+/* ============ 제품출하관리대장 ============ */
+function parseD(v){
+  if(v==null||v==='')return null;
+  if(typeof v==='number'){if(v<30000||v>80000)return null;const t=new Date(Date.UTC(1899,11,30)+v*864e5);return [t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()];}
+  const m=/(\d{2,4})\.\s*(\d{1,2})\.\s*(\d{1,2})/.exec(String(v));
+  if(!m)return null;let y=+m[1];if(y<100)y+=2000;return [y,+m[2],+m[3]];
+}
+const fmtD=d=>d?String(d[0]%100).padStart(2,'0')+'.'+pad(d[1])+'.'+pad(d[2]):'';
+const dnum=d=>Date.UTC(d[0],d[1]-1,d[2])/864e5;
+function normProd(v){
+  const t=String(v||'').replace(/\s/g,'').toUpperCase();
+  if(/^KG-?M-?500$/.test(t))return 'KGM500';
+  if(/^KPMD$/.test(t))return 'KPMD';
+  if(/^S-[A-Z]$/.test(t))return t;
+  return null;
+}
+function lotOf(r){return MODELS[r.model]+(r.model==='M'?'-':'')+String(r.y%100)+pad(r.m)+pad(r.mon)+'-'+pad(r.fri);}
+async function lotPool(plan){
+  const pool=new Map();
+  plan.rows.forEach(r=>{const d=addDays(r.y,r.m,r.mon,4);pool.set(lotOf(r),{lot:lotOf(r),date:d,prod:MODELS[r.model]});});
+  if(S.tpl.cal){
+    try{
+      const sh=await readSheets(S.tpl.cal.buf,n=>/\(고정\)/.test(n));
+      for(const rows of Object.values(sh))for(let i=4;i<40;i++){
+        const r=rows[i]; if(!r)continue;
+        const lot=r[9],d=parseD(r[8]); if(!lot||!d)continue;
+        const mm=/^(KGM500|KPMD|S-[A-Z])/.exec(String(lot)); if(!mm)continue;
+        if(!pool.has(lot))pool.set(lot,{lot,date:d,prod:mm[1]});
+      }
+    }catch(e){}
+  }
+  return Array.from(pool.values());
+}
+async function computeShipments(plan){
+  const warn=[];
+  const sh=await readSheets(S.tpl.pay.buf,n=>/^\d{4}년$/.test(n.trim()));
+  const lo=U(plan.fy,9,1)/864e5, hi=U(plan.fy+1,8,31)/864e5;
+  const seen=new Set(), list=[];
+  let skipProd=0;
+  for(const [name,rows] of Object.entries(sh)){
+    for(let i=1;i<rows.length;i++){
+      const r=rows[i]; if(!r)continue;
+      const out=parseD(r[8]); if(!out)continue;
+      const dn=dnum(out); if(dn<lo||dn>hi)continue;
+      const qty=Number(r[13]); if(!(qty>0))continue;
+      const prod=normProd(r[12]); if(!prod){skipProd++;continue;}
+      const site=String(r[5]||'').trim(); if(!site)continue;
+      const key=site+'|'+dn+'|'+qty+'|'+prod; if(seen.has(key))continue; seen.add(key);
+      list.push({out,dn,site,qty,prod,order:fmtD(parseD(r[2])),due:fmtD(parseD(r[7]))});
+    }
+  }
+  list.sort((a,b)=>a.dn-b.dn);
+  const pool=await lotPool(plan), rng=mulberry(42);
+  let widened=0,none=0;
+  list.forEach(x=>{
+    const win=pool.filter(p=>{const d=dnum(p.date),gap=x.dn-d;return gap>=60&&gap<=185;});
+    let c=win.filter(p=>p.prod===x.prod); if(!c.length)c=win;
+    if(!c.length){c=pool.filter(p=>x.dn-dnum(p.date)>=30).sort((a,b)=>dnum(b.date)-dnum(a.date)).slice(0,6);widened++;}
+    if(!c.length){none++;x.lot='';x.model=x.prod;return;}
+    const p=c[Math.floor(rng()*c.length)];
+    x.lot=p.lot;x.model=p.prod;
+  });
+  if(skipProd)warn.push(`출하대장: 제품 구분이 불명확한 ${skipProd}건(설치비 등)은 제외했습니다.`);
+  if(widened)warn.push(`출하대장: 출하일 2~6개월 전 LOT가 없어 가장 가까운 이전 LOT를 쓴 건이 ${widened}건 있습니다.`);
+  if(none)warn.push(`출하대장: 제조NO를 찾지 못한 건이 ${none}건 있습니다.`);
+  if(!list.length)warn.push('출하대장: 해당 회계연도(출고일 기준)의 출하 건이 입출금현황에 없습니다.');
+  return {list,warn};
+}
+async function genShip(buf,list){
+  const zip=await JSZip.loadAsync(buf), sm=await sheetMap(zip);
+  await editSheet(zip,sm,'관리대장',d=>{
+    const sd=d.getElementsByTagNameNS(NS,'sheetData')[0];
+    const styleOf={};
+    const r6=getRow(d,6);
+    for(const c of Array.from(r6.children)){styleOf[splitRef(c.getAttribute('r'))[0]]=c.getAttribute('s');}
+    let last=5;for(const row of Array.from(sd.children))last=Math.max(last,+row.getAttribute('r'));
+    const total=Math.max(last,5+list.length);
+    for(let r=6;r<=total;r++){
+      const x=list[r-6];
+      for(const col of ['B','C','D','E','F','G','H','I']){
+        const ref=col+r, cell=getCell(d,ref);
+        if(styleOf[col]!=null&&!cell.getAttribute('s'))cell.setAttribute('s',styleOf[col]);
+        if(!x){clr(cell);continue;}
+        const v={B:fmtD(x.out),C:x.site,D:x.model,E:x.qty,F:x.lot,G:x.order,H:x.due,I:''}[col];
+        if(col==='E')X.num(d,ref,v);else if(v==='')clr(cell);else X.str(d,ref,v);
+        if(styleOf[col]!=null&&!getCell(d,ref).getAttribute('s'))getCell(d,ref).setAttribute('s',styleOf[col]);
+      }
+      if(r>last){const a=getCell(d,'A'+r);if(!a.getAttribute('s')&&styleOf.A!=null)a.setAttribute('s',styleOf.A);X.num(d,'A'+r,((r-6)%20)+1);}
+    }
+  });
+  return finalize(zip,sm);
+}
+async function shipPreview(){
+  const el=$('shipInfo'); if(!el)return;
+  if(!S.tpl.pay||!S.tpl.shp){el.textContent=S.tpl.pay||S.tpl.shp?'출하관리대장은 ‘제품출하관리대장’ 파일과 ‘입출금현황(또는 매출현황)’ 파일이 둘 다 있어야 만들어집니다.':'';return;}
+  try{const plan=buildPlan();const r=await computeShipments(plan);el.textContent=`출하관리대장: ${plan.fy}.09~${plan.fy+1}.08 출고 ${r.list.length}건 대상`;}
+  catch(e){el.textContent='출하관리대장 미리보기 실패: '+(e.message||e);}
+}
+
+/* ============ 전체 생성 ============ */
+async function generateAll(onStatus){
+  const plan=buildPlan();
+  if(plan.errs.length)throw new Error(plan.errs.join('\n'));
+  const out={}, warn=[], fy=plan.fy, tag=String(fy+1);
+  const need=SLOTS.filter(s=>S.tpl[s.k]);
+  const say=t=>onStatus&&onStatus(t);
+  if(S.tpl.cal){say('달력');out[`1_달력_${tag}.xlsx`]=await genCalendarFile(S.tpl.cal.buf,plan);}
+  if(S.tpl.led){say('원부자재입출고대장');out[`2_원부자재_입출고대장_${tag}.xlsx`]=await genLedger(S.tpl.led.buf,plan);}
+  if(S.tpl.imp){say('수입검사성적서');out[`3_수입검사성적서_${tag}.xlsx`]=await genImport(S.tpl.imp.buf,plan,warn);}
+  if(S.tpl.mid){say('중간검사성적서');out[`4_중간검사성적서_${tag}.xlsx`]=await genCalOnly(S.tpl.mid.buf,plan);}
+  if(S.tpl.fin){say('최종검사성적서');out[`5_최종검사성적서_${tag}.xlsx`]=await genCalOnly(S.tpl.fin.buf,plan);}
+  if(S.tpl.mix){say('배합공정관리일지');out[`6_배합공정관리일지_${tag}.xlsx`]=await genCalOnly(S.tpl.mix.buf,plan);}
+  if(S.tpl.prc){
+    for(let mi=0;mi<12;mi++){
+      const mo=plan.months[mi];
+      const pat=plan.rows.filter(r=>r.mi===mi).map(r=>r.shift).join('');
+      say(`공정관리기록부 ${mo.m}월`);
+      out[`공정관리기록부_${pad(mo.y%100)}년${pad(mo.m)}월-${pat}.xlsx`]=await genProcess(S.tpl.prc.buf,plan,mi);
+    }
+  }
+  if(S.tpl.shp&&S.tpl.pay){
+    say('제품출하관리대장');
+    const sr=await computeShipments(plan);
+    out[`7_제품출하관리대장_${tag}.xlsx`]=await genShip(S.tpl.shp.buf,sr.list);
+    warn.push(...sr.warn);
+  }
+  return {out,warn,plan,count:need.length};
+}
+
+/* ============ 템플릿 저장(IndexedDB) ============ */
+let db=null;
+function dbOpen(){return new Promise(res=>{try{const q=indexedDB.open('kmark_gen',1);q.onupgradeneeded=()=>q.result.createObjectStore('t');q.onsuccess=()=>{db=q.result;res()};q.onerror=()=>res();}catch(e){res()}})}
+function dbPut(k,v){return new Promise(res=>{if(!db)return res();try{const tx=db.transaction('t','readwrite');tx.objectStore('t').put(v,k);tx.oncomplete=res;tx.onerror=res;}catch(e){res()}})}
+function dbAll(){return new Promise(res=>{if(!db)return res({});try{const o={},tx=db.transaction('t','readonly'),st=tx.objectStore('t'),rq=st.openCursor();rq.onsuccess=()=>{const c=rq.result;if(c){o[c.key]=c.value;c.continue();}else res(o)};rq.onerror=()=>res({});}catch(e){res({})}})}
+async function addFiles(list){
+  for(const f of list){
+    const slot=SLOTS.find(s=>s.test.test(f.name));
+    if(!slot)continue;
+    const buf=await f.arrayBuffer();
+    S.tpl[slot.k]={name:f.name,buf};
+    await dbPut(slot.k,{name:f.name,buf});
+  }
+  renderTpl();update();shipPreview();
+}
+function renderTpl(){
+  $('tpl').innerHTML=SLOTS.map(s=>{const t=S.tpl[s.k];return `<span class="tag ${t?'ok':''}">${s.name}: ${t?t.name:'없음'}</span>`}).join('');
+}
+
+/* ============ 화면 ============ */
+function renderCt(){
+  let h='<tr><th class="l">모델</th><th>비율(%)</th><th>겨울</th><th>봄·가을</th><th>여름</th></tr>';
+  for(const k of MKEYS){
+    h+=`<tr><td class="l">${MODELS[k]} (${k})${k==='K'?' · 세트':''}</td><td><input type="number" data-mix="${k}" value="${S.mix[k]}" style="width:70px"></td>`+
+      [0,1,2].map(i=>`<td><input type="number" data-ct="${k}" data-i="${i}" value="${S.ct[k][i]}" style="width:70px"></td>`).join('')+'</tr>';
+  }
+  $('ctTable').innerHTML=h;
+  $('ctTable').querySelectorAll('input[data-mix]').forEach(e=>e.onchange=()=>{S.mix[e.dataset.mix]=+e.value;});
+  $('ctTable').querySelectorAll('input[data-ct]').forEach(e=>e.onchange=()=>{S.ct[e.dataset.ct][+e.dataset.i]=+e.value;update();});
+}
+function renderWeeks(plan){
+  const dn='일월화수목금토';
+  $('weeks').innerHTML=plan.months.map(mo=>`<div class="mrow"><b>${mo.m}월</b><div class="chips">`+
+    mo.cands.map(c=>`<span class="chip ${c.sel?'on':''} ${c.hol?'hol':''}" data-k="${c.key}" title="${c.hol?'휴일 '+c.hol+'일 포함':''}">${pad(c.m)}/${pad(c.mon)}~${pad(c.fri)}${c.hol?' ⚑'+c.hol:''}</span>`).join('')+
+    (mo.cands.length?'':'<span class="small">후보 없음</span>')+'</div></div>').join('');
+  $('weeks').querySelectorAll('.chip').forEach(e=>e.onclick=()=>{const c=plan.months.flatMap(m=>m.cands).find(x=>x.key===e.dataset.k);S.weekOver[c.key]=!c.sel;S.rowModels=[];ensureModels();update();});
+}
+function renderRc(plan){
+  let h='<tr><th class="l">자재</th>'+plan.months.map(m=>`<th>${m.m}월</th>`).join('')+'</tr>';
+  for(const mat of ['EVA','HDPE','MB']){
+    h+=`<tr><td class="l">${mat==='MB'?'M/B':mat}</td>`+plan.months.map((m,i)=>`<td><input type="checkbox" data-m="${mat}" data-i="${i}" ${S.rc[mat][i]?'checked':''}></td>`).join('')+'</tr>';
+  }
+  $('rcTable').innerHTML=h;
+  $('rcTable').querySelectorAll('input').forEach(e=>e.onchange=()=>{S.rc[e.dataset.m][+e.dataset.i]=e.checked;S.rcManual=true;update();});
+}
+function renderPrev(plan){
+  let h='<tr><th>연번</th><th>월</th><th>월요일</th><th>금요일</th><th>모델</th><th>주/야</th><th>근무일</th><th>LOT</th><th>생산량(합)</th><th>입고</th></tr>';
+  plan.rows.forEach(r=>{
+    const rc=plan.rcDates[r.row]||{};
+    const lot=MODELS[r.model]+(r.model==='M'?'-':'')+String(r.y%100)+pad(r.m)+pad(r.mon)+'-'+pad(r.fri);
+    const sel=`<select data-r="${r.i}">${MKEYS.map(k=>`<option value="${k}" ${k===r.model?'selected':''}>${k}</option>`).join('')}</select>`;
+    h+=`<tr><td>${pad(r.i+1)}</td><td>${pad(r.m)}</td><td>${pad(r.m)}/${pad(r.mon)}</td><td>${pad(r.m)}/${pad(r.fri)}</td><td>${sel}</td><td>${r.shift}</td><td>${r.L}</td><td class="l">${lot}</td><td>${r.total.toLocaleString()}${r.model==='K'?' 세트':' 장'}</td><td class="l">${Object.keys(rc).map(k=>(k==='MB'?'M/B':k)+' '+rc[k].slice(5)).join(', ')}</td></tr>`;
+  });
+  $('prev').innerHTML=h;
+  $('prev').querySelectorAll('select').forEach(e=>e.onchange=()=>{S.rowModels[+e.dataset.r]=e.value;update();});
+}
+function renderMsgs(plan){
+  const m=[];
+  plan.errs.forEach(t=>m.push(`<div class="msg e">${t}</div>`));
+  plan.warns.forEach(t=>m.push(`<div class="msg w">${t}</div>`));
+  const miss=SLOTS.filter(s=>!S.tpl[s.k]&&s.k!=='shp'&&s.k!=='pay').map(s=>s.name);
+  if(miss.length)m.push(`<div class="msg w">템플릿이 없는 서류는 건너뜁니다: ${miss.join(', ')}</div>`);
+  const total=plan.rows.reduce((a,r)=>a+r.total,0);
+  m.push(`<div class="msg i">달력 36주 생산량 합계 ${total.toLocaleString()} (모델 ${[...new Set(plan.rows.map(r=>r.model))].join('/')}). 연말 예상 재고 EVA ${plan.endStock.EVA.toLocaleString()} · HDPE ${plan.endStock.HDPE.toLocaleString()} · M/B ${plan.endStock.MB.toLocaleString()} kg</div>`);
+  $('msgs').innerHTML=m.join('');
+  $('go').disabled=plan.errs.length>0||!Object.keys(S.tpl).length;
+}
+function ensureModels(){if(S.rowModels.length<36)applyMix();}
+let lastPlan=null;
+function update(){
+  lastPlan=buildPlan();
+  renderWeeks(lastPlan);renderRc(lastPlan);renderPrev(lastPlan);renderMsgs(lastPlan);
+}
+
+/* ============ 이벤트 ============ */
+$('fy').onchange=()=>{$('hol').value=defaultHolText(+$('fy').value);S.weekOver={};S.rcManual=false;update();shipPreview();};
+$('hol').onchange=()=>{S.weekOver={};S.rcManual=false;update();};
+['shift0','hours','effLo','effHi','oEVA','oHDPE','oMB'].forEach(id=>$(id).onchange=()=>{if(id[0]==='o')S.rcManual=false;update();});
+$('applyMix').onclick=()=>{applyMix();S.rcManual=false;update();};
+$('autoRc').onclick=()=>{S.rcManual=false;update();};
+const drop=$('drop');
+drop.onclick=()=>$('files').click();
+$('files').onchange=e=>addFiles(e.target.files);
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');addFiles(e.dataTransfer.files)};
+$('go').onclick=async()=>{
+  $('go').disabled=true;
+  try{
+    const r=await generateAll(t=>$('status').textContent='생성 중: '+t+' …');
+    const zip=new JSZip();
+    for(const [n,b] of Object.entries(r.out))zip.file(n,b);
+    const blob=await zip.generateAsync({type:'blob'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`키그린_K마크서류_${r.plan.fy+1}.zip`;a.click();
+    $('status').textContent=`완료: 파일 ${Object.keys(r.out).length}개`;
+    if(r.warn.length)$('msgs').insertAdjacentHTML('beforeend',r.warn.map(t=>`<div class="msg w">${t}</div>`).join(''));
+  }catch(e){$('status').textContent='';$('msgs').insertAdjacentHTML('beforeend',`<div class="msg e">생성 실패: ${String(e.message||e).replace(/</g,'&lt;')}</div>`);}
+  $('go').disabled=false;
+};
+
+/* ============ 시작 ============ */
+(async function init(){
+  $('hol').value=defaultHolText(+$('fy').value);
+  renderCt();
+  applyMix();
+  await dbOpen();
+  const saved=await dbAll();
+  for(const k of Object.keys(saved))S.tpl[k]=saved[k];
+  renderTpl();
+  update();
+  shipPreview();
+})();
+window.__kmark={S,buildPlan,generateAll,applyMix,update};
+</script>
+</body>
+</html>

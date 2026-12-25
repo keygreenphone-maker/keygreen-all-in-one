@@ -1045,6 +1045,7 @@ footer{
     <button class="sub-tab-btn" id="tabCalendar" onclick="switchTab('calendar')">연간 일정</button>
     <button class="sub-tab-btn" id="tabWorklog" onclick="switchTab('worklog')">업무일지</button>
     <button class="sub-tab-btn" id="tabHouse" onclick="switchTab('house')">키그린하우스</button>
+    <button class="sub-tab-btn" id="tabKmark" onclick="switchTab('kmark')">K마크 서류</button>
   </div>
   <div class="sub-tab-bar" id="subTabHelp" style="display:none;">
     <button class="sub-tab-btn" id="tabQna" onclick="switchTab('qna')">질문 답변</button>
@@ -1667,6 +1668,10 @@ footer{
     <div id="wlList"></div>
   </div>
 
+  <div id="panel-kmark" style="display:none;">
+    <iframe id="kmarkFrame" title="K마크 서류 생성기" style="width:100%;height:calc(100vh - 170px);min-height:700px;border:0;background:#fff;"></iframe>
+  </div>
+
   <div id="panel-house" style="display:none;">
     <div class="search-panel">
       <label>키그린하우스 예약</label>
@@ -2049,6 +2054,7 @@ function switchTab(tab){
   document.getElementById('tabPerf') && document.getElementById('tabPerf').classList.toggle('active', tab==='perf');
   document.getElementById('tabWorklog') && document.getElementById('tabWorklog').classList.toggle('active', tab==='worklog');
   document.getElementById('tabHouse') && document.getElementById('tabHouse').classList.toggle('active', tab==='house');
+  document.getElementById('tabKmark') && document.getElementById('tabKmark').classList.toggle('active', tab==='kmark');
   document.getElementById('panel-home').style.display = tab==='home' ? '' : 'none';
   document.getElementById('panel-thickness').style.display = tab==='thickness' ? '' : 'none';
   document.getElementById('panel-qna').style.display = tab==='qna' ? '' : 'none';
@@ -2066,6 +2072,8 @@ function switchTab(tab){
   document.getElementById('panel-perf').style.display = tab==='perf' ? '' : 'none';
   document.getElementById('panel-worklog').style.display = tab==='worklog' ? '' : 'none';
   document.getElementById('panel-house').style.display = tab==='house' ? '' : 'none';
+  document.getElementById('panel-kmark').style.display = tab==='kmark' ? '' : 'none';
+  if(tab==='kmark'){ const f=document.getElementById('kmarkFrame'); if(!f.getAttribute('src')) f.setAttribute('src','kmark/index.html'); }
   if(tab==='perf') renderPerfRepPicker();
   if(tab==='worklog') initWorkLogTab();
   if(tab==='house') renderHouseCalendar();
@@ -2081,7 +2089,7 @@ function switchTab(tab){
 const CATEGORY_TABS = {
   product: ['thickness','compare','calc','docs'],
   sales: ['quote','contracts','org','area'],
-  admin: ['schedule','leave','notice','calendar','worklog','house'],
+  admin: ['schedule','leave','notice','calendar','worklog','house','kmark'],
   help: ['qna'],
   perf: ['perf']
 };
